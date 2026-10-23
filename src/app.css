@@ -1,0 +1,115 @@
+@layer base {
+  html, body {
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    overscroll-behavior: none;
+  }
+}
+::-webkit-scrollbar {
+  display: none;
+}
+
+/* ===== Screenshot Matched Ecosystem Cards ===== */
+.eco-card-v2 {
+  position: relative;
+  border-radius: 1.75rem;
+  background-color: #ffffff;
+  border: 1px solid rgba(229, 231, 235, 0.85);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+  overflow: hidden;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
+              box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
+              border-color 0.4s ease;
+}
+
+/* Card hover: lift up slightly + subtle warm glow border and shadow */
+.eco-card-v2:hover {
+  transform: translateY(-4px);
+  border-color: rgba(251, 146, 60, 0.4);
+  box-shadow: 0 24px 48px -12px rgba(249, 115, 22, 0.14), 
+              0 8px 16px -6px rgba(0, 0, 0, 0.04);
+}
+
+/* Smooth warm peach/orange gradient from bottom-right like user screenshot */
+.eco-card-gradient {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 88% 85%, 
+    rgba(254, 215, 170, 0.75) 0%, 
+    rgba(255, 237, 213, 0.45) 32%, 
+    rgba(255, 247, 237, 0.20) 55%, 
+    transparent 75%
+  );
+  opacity: 0;
+  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.eco-card-v2:hover .eco-card-gradient {
+  opacity: 1;
+}
+
+/* Static clean image - no float, no tilt, gentle scale on card hover */
+.eco-img-static {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.07));
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), filter 0.4s ease;
+  user-select: none;
+}
+
+.eco-card-v2:hover .eco-img-static {
+  transform: scale(1.03);
+  filter: drop-shadow(0 20px 36px rgba(234, 88, 12, 0.18));
+}
+
+/* ===== Ultra-Smooth Floating Navbar Animation ===== */
+.floating-nav-enter {
+  transition: transform 1.0s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.25s ease-out;
+  will-change: transform, opacity;
+}
+
+/* ===== Premium Seamless Page Transitions ===== */
+@keyframes pageFadeInScale {
+  0% {
+    opacity: 0;
+    transform: scale(0.985) translateY(12px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes pageFadeOutScale {
+  0% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.985) translateY(-8px);
+    filter: blur(3px);
+  }
+}
+
+.page-enter-active {
+  animation: pageFadeInScale 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.page-exit-active {
+  animation: pageFadeOutScale 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
