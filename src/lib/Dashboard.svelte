@@ -448,8 +448,9 @@
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <p class="text-xs font-bold text-brand-red uppercase tracking-widest mb-1">Dashboard Overview</p>
-              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
-                Selamat Datang, {user.name.split(' ')[0]}! 👋
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight flex items-center gap-2">
+                <span>Selamat Datang, {user.name.split(' ')[0]}!</span>
+                <span class="material-symbols-outlined text-amber-500 text-[26px] sm:text-[30px] inline-block">waving_hand</span>
               </h1>
               <p class="text-xs sm:text-sm text-neutral-secondary mt-1 font-normal">
                 Ringkasan akun dan layanan cloud Anda di Datacenter Gd. Cyber 1 Jakarta.
@@ -596,8 +597,9 @@
                     <span class="w-1.5 h-1.5 rounded-full bg-yellow-300 animate-pulse"></span>
                     Promo Aktif
                   </div>
-                  <h3 class="text-lg sm:text-xl font-extrabold leading-tight mb-2">
-                    🚀 Diskon 30% VPS Baru!
+                  <h3 class="text-lg sm:text-xl font-extrabold leading-tight mb-2 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[22px] text-yellow-300">rocket_launch</span>
+                    <span>Diskon 30% VPS Baru!</span>
                   </h3>
                   <p class="text-xs text-white/80 leading-relaxed font-normal mb-4">
                     Deploy VPS baru dan dapatkan diskon 30% untuk 3 bulan pertama. Berlaku sampai 31 Oktober 2026.
@@ -625,7 +627,10 @@
                     Pelajari best practices keamanan server dan cloud infrastructure bersama engineer kami.
                   </p>
                   <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-bold text-neutral-400">📅 5 November 2026 • 19:00 WIB</span>
+                    <span class="text-[11px] font-bold text-neutral-400 flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[15px] text-neutral-400">calendar_today</span>
+                      <span>5 November 2026 • 19:00 WIB</span>
+                    </span>
                     <button
                       type="button"
                       onclick={() => showToast("Berhasil mendaftar webinar! Link Zoom akan dikirim via email.")}
