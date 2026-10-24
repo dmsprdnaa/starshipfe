@@ -440,108 +440,305 @@
     <!-- Content Body Router based on activeMenu -->
     <main class="flex-1 p-6 sm:p-10 lg:p-14 max-w-6xl w-full mx-auto">
       
-      <!-- ================= 1. HOME VIEW (MATCHING USER SCREENSHOT WITH STARSHIP STYLING) ================= -->
+      <!-- ================= 1. HOME VIEW (Dashboard Overview with Stats, Balance, Promo) ================= -->
       {#if activeMenu === "home"}
-        <div class="animate-in fade-in duration-300">
+        <div class="animate-in fade-in duration-300 space-y-6 sm:space-y-8">
           
-          <!-- Welcoming Header Section -->
-          <div class="text-center max-w-3xl mx-auto mb-10 sm:mb-14">
-            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight bg-gradient-to-r from-brand-red via-brand-orange to-brand-red bg-clip-text text-transparent pb-1">
-              Welcome to STARSHIP
-            </h1>
-            <p class="mt-4 text-sm sm:text-base text-neutral-secondary leading-relaxed font-normal max-w-2xl mx-auto">
-              Your account setup is complete. You can now access your dashboard and start managing your VPS and servers.
-            </p>
+          <!-- Greeting Header -->
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <p class="text-xs font-bold text-brand-red uppercase tracking-widest mb-1">Dashboard Overview</p>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
+                Selamat Datang, {user.name.split(' ')[0]}! 👋
+              </h1>
+              <p class="text-xs sm:text-sm text-neutral-secondary mt-1 font-normal">
+                Ringkasan akun dan layanan cloud Anda di Datacenter Gd. Cyber 1 Jakarta.
+              </p>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-neutral-400">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span class="font-medium text-neutral-600">All Systems Operational</span>
+            </div>
           </div>
 
-          <!-- Two Main Feature Cards (Matching Screenshot Layout) -->
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 mb-10">
+          <!-- ===== Stat Cards Row ===== -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             
-            <!-- Card 1: Create Your First VM -->
-            <div class="bg-white rounded-[28px] border border-neutral-200/90 shadow-sm hover:shadow-xl hover:border-neutral-300 transition-all p-6 sm:p-8 flex flex-row items-center gap-6 relative overflow-hidden group">
-              <div class="flex-1 min-w-0">
-                <h2 class="text-xl sm:text-2xl font-extrabold text-neutral-dark tracking-tight mb-2">
-                  Create Your First VM
-                </h2>
-                <p class="text-xs sm:text-sm text-neutral-secondary leading-relaxed mb-5 font-normal">
-                  Deploy a virtual machine for your applications, websites, or business workloads in just a few steps.
-                </p>
-                <button
-                  type="button"
-                  onclick={() => (activeMenu = 'vm')}
-                  class="px-6 py-2.5 rounded-xl bg-neutral-dark hover:bg-neutral-800 text-white font-bold text-xs tracking-wide transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  Create VM
-                </button>
-              </div>
-
-              <!-- Image icon1.png -->
-              <div class="flex-shrink-0 pointer-events-none select-none">
-                <img
-                  src="/icon/icon1.png"
-                  alt="Create Your First VM"
-                  class="w-36 sm:w-44 lg:w-52 h-auto object-contain drop-shadow-lg group-hover:scale-105 transition-transform duration-300"
-                />
+            <!-- Stat 1: Active VMs -->
+            <div class="bg-white rounded-[22px] border border-neutral-200/90 shadow-sm p-5 sm:p-6 hover:shadow-md transition-shadow group relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl from-emerald-50 to-transparent rounded-bl-[40px] opacity-80"></div>
+              <div class="relative">
+                <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
+                  <span class="material-symbols-outlined text-[22px]">dns</span>
+                </div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-neutral-400 mb-1">Active VMs</p>
+                <div class="flex items-end gap-1.5">
+                  <span class="text-2xl sm:text-3xl font-extrabold text-neutral-dark leading-none">{instances.filter(i => i.status === 'running').length}</span>
+                  <span class="text-xs text-neutral-400 font-medium mb-0.5">/ {instances.length} total</span>
+                </div>
               </div>
             </div>
 
-            <!-- Card 2: Explore App Catalog -->
-            <div class="bg-white rounded-[28px] border border-neutral-200/90 shadow-sm hover:shadow-xl hover:border-neutral-300 transition-all p-6 sm:p-8 flex flex-row items-center gap-6 relative overflow-hidden group">
-              <div class="flex-1 min-w-0">
-                <h2 class="text-xl sm:text-2xl font-extrabold text-neutral-dark tracking-tight mb-2">
-                  Explore App Catalog
-                </h2>
-                <p class="text-xs sm:text-sm text-neutral-secondary leading-relaxed mb-5 font-normal">
-                  Launch servers faster using ready-to-use OS and application templates prepared for common workloads.
-                </p>
-                <button
-                  type="button"
-                  onclick={() => (activeMenu = 'catalog')}
-                  class="px-6 py-2.5 rounded-xl bg-neutral-dark hover:bg-neutral-800 text-white font-bold text-xs tracking-wide transition-all shadow-md cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  Browse Catalog
-                </button>
+            <!-- Stat 2: Saldo / Balance -->
+            <div class="bg-white rounded-[22px] border border-neutral-200/90 shadow-sm p-5 sm:p-6 hover:shadow-md transition-shadow group relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl from-blue-50 to-transparent rounded-bl-[40px] opacity-80"></div>
+              <div class="relative">
+                <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3">
+                  <span class="material-symbols-outlined text-[22px]">account_balance_wallet</span>
+                </div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-neutral-400 mb-1">Saldo</p>
+                <div class="flex items-end gap-1.5">
+                  <span class="text-lg sm:text-xl font-extrabold text-neutral-dark leading-none">{user.balance}</span>
+                </div>
               </div>
+            </div>
 
-              <!-- Image icon2.png -->
-              <div class="flex-shrink-0 pointer-events-none select-none">
-                <img
-                  src="/icon/icon2.png"
-                  alt="Explore App Catalog"
-                  class="w-36 sm:w-44 lg:w-52 h-auto object-contain drop-shadow-lg group-hover:scale-105 transition-transform duration-300"
-                />
+            <!-- Stat 3: Bandwidth Usage -->
+            <div class="bg-white rounded-[22px] border border-neutral-200/90 shadow-sm p-5 sm:p-6 hover:shadow-md transition-shadow group relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl from-purple-50 to-transparent rounded-bl-[40px] opacity-80"></div>
+              <div class="relative">
+                <div class="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-3">
+                  <span class="material-symbols-outlined text-[22px]">speed</span>
+                </div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-neutral-400 mb-1">Bandwidth</p>
+                <div class="flex items-end gap-1.5">
+                  <span class="text-2xl sm:text-3xl font-extrabold text-neutral-dark leading-none">128</span>
+                  <span class="text-xs text-neutral-400 font-medium mb-0.5">GB / bulan ini</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Stat 4: Uptime -->
+            <div class="bg-white rounded-[22px] border border-neutral-200/90 shadow-sm p-5 sm:p-6 hover:shadow-md transition-shadow group relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl from-amber-50 to-transparent rounded-bl-[40px] opacity-80"></div>
+              <div class="relative">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-3">
+                  <span class="material-symbols-outlined text-[22px]">timer</span>
+                </div>
+                <p class="text-[11px] font-bold uppercase tracking-wider text-neutral-400 mb-1">Avg. Uptime</p>
+                <div class="flex items-end gap-1.5">
+                  <span class="text-2xl sm:text-3xl font-extrabold text-neutral-dark leading-none">99.98</span>
+                  <span class="text-xs text-neutral-400 font-medium mb-0.5">%</span>
+                </div>
               </div>
             </div>
 
           </div>
 
-          <!-- Bottom Card: Set Up Your Access (Key Store Banner) -->
-          <div class="bg-white rounded-[28px] border border-neutral-200/90 shadow-sm p-6 sm:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div class="flex items-center gap-4">
-              <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red flex items-center justify-center flex-shrink-0">
-                <span class="material-symbols-outlined text-[26px]">key</span>
+          <!-- ===== Balance + Promo Row ===== -->
+          <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 sm:gap-6">
+
+            <!-- Balance Management Card (3 col) -->
+            <div class="lg:col-span-3 bg-white rounded-[24px] border border-neutral-200/90 shadow-sm p-6 sm:p-7">
+              <div class="flex items-center justify-between mb-5">
+                <h2 class="text-base sm:text-lg font-extrabold text-neutral-dark tracking-tight flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[20px] text-blue-600">account_balance_wallet</span>
+                  STARSHIP Wallet
+                </h2>
+                <button
+                  type="button"
+                  onclick={() => { activeMenu = 'billing'; }}
+                  class="text-xs font-bold text-brand-red hover:underline cursor-pointer"
+                >
+                  Lihat Riwayat →
+                </button>
               </div>
-              <div>
-                <h3 class="text-base sm:text-lg font-extrabold text-neutral-dark">
-                  Set Up Your Access
-                </h3>
-                <p class="text-xs sm:text-sm text-neutral-secondary mt-0.5 font-normal">
-                  Tambahkan Public Key SSH untuk akses terminal root instan tanpa kata sandi ke seluruh server Anda.
-                </p>
+
+              <!-- Balance Display -->
+              <div class="bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 rounded-2xl p-5 sm:p-6 text-white mb-5 relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-brand-red/15 to-transparent rounded-bl-[60px]"></div>
+                <div class="absolute bottom-0 left-0 w-24 h-24 bg-gradient-to-tr from-brand-orange/10 to-transparent rounded-tr-[50px]"></div>
+                <div class="relative">
+                  <p class="text-[11px] font-bold uppercase tracking-widest text-neutral-400 mb-2">Saldo Tersedia</p>
+                  <div class="text-3xl sm:text-4xl font-extrabold tracking-tight">{user.balance}</div>
+                  <p class="text-xs text-neutral-400 mt-2 font-normal">Estimasi cukup untuk ~42 hari pemakaian aktif</p>
+                </div>
+              </div>
+
+              <!-- Quick Actions -->
+              <div class="grid grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onclick={() => showToast("Membuka menu Top-Up via QRIS / BCA Virtual Account...")}
+                  class="flex flex-col items-center gap-2 p-3 rounded-xl bg-brand-red-subtle hover:bg-red-100 text-brand-red transition-all cursor-pointer group"
+                >
+                  <span class="material-symbols-outlined text-[22px] group-hover:scale-110 transition-transform">add_circle</span>
+                  <span class="text-[11px] font-bold">Top-Up</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => showToast("Membuka riwayat transaksi wallet...")}
+                  class="flex flex-col items-center gap-2 p-3 rounded-xl bg-neutral-50 hover:bg-neutral-100 text-neutral-600 transition-all cursor-pointer group"
+                >
+                  <span class="material-symbols-outlined text-[22px] group-hover:scale-110 transition-transform">receipt_long</span>
+                  <span class="text-[11px] font-bold">Transaksi</span>
+                </button>
+                <button
+                  type="button"
+                  onclick={() => showToast("Membuka pengaturan auto-renewal...")}
+                  class="flex flex-col items-center gap-2 p-3 rounded-xl bg-neutral-50 hover:bg-neutral-100 text-neutral-600 transition-all cursor-pointer group"
+                >
+                  <span class="material-symbols-outlined text-[22px] group-hover:scale-110 transition-transform">autorenew</span>
+                  <span class="text-[11px] font-bold">Auto-Pay</span>
+                </button>
               </div>
             </div>
 
+            <!-- Promo / Event Banner (2 col) -->
+            <div class="lg:col-span-2 space-y-5">
+              
+              <!-- Active Promo -->
+              <div class="bg-gradient-to-br from-brand-red via-red-600 to-brand-orange rounded-[24px] p-6 text-white relative overflow-hidden shadow-lg shadow-brand-red/15">
+                <div class="absolute top-0 right-0 w-28 h-28 bg-white/5 rounded-bl-[50px]"></div>
+                <div class="absolute -bottom-4 -left-4 w-20 h-20 bg-white/5 rounded-full"></div>
+                <div class="relative">
+                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 text-[10px] font-bold uppercase tracking-wider mb-3 backdrop-blur-sm">
+                    <span class="w-1.5 h-1.5 rounded-full bg-yellow-300 animate-pulse"></span>
+                    Promo Aktif
+                  </div>
+                  <h3 class="text-lg sm:text-xl font-extrabold leading-tight mb-2">
+                    🚀 Diskon 30% VPS Baru!
+                  </h3>
+                  <p class="text-xs text-white/80 leading-relaxed font-normal mb-4">
+                    Deploy VPS baru dan dapatkan diskon 30% untuk 3 bulan pertama. Berlaku sampai 31 Oktober 2026.
+                  </p>
+                  <button
+                    type="button"
+                    onclick={() => { activeMenu = 'vm'; showToast("Promo 30% diterapkan otomatis saat deploy VM baru!"); }}
+                    class="px-4 py-2 rounded-xl bg-white text-brand-red font-bold text-xs shadow-md hover:shadow-lg transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+                  >
+                    Klaim Sekarang
+                  </button>
+                </div>
+              </div>
+
+              <!-- Event Card -->
+              <div class="bg-white rounded-[24px] border border-neutral-200/90 shadow-sm p-5 sm:p-6 relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-amber-50 to-transparent rounded-bl-[30px]"></div>
+                <div class="relative">
+                  <div class="flex items-center gap-2 mb-3">
+                    <span class="material-symbols-outlined text-[18px] text-amber-500">event</span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">Upcoming Event</span>
+                  </div>
+                  <h3 class="text-sm font-extrabold text-neutral-dark mb-1">STARSHIP Webinar: Cloud Security</h3>
+                  <p class="text-xs text-neutral-secondary leading-relaxed font-normal mb-3">
+                    Pelajari best practices keamanan server dan cloud infrastructure bersama engineer kami.
+                  </p>
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold text-neutral-400">📅 5 November 2026 • 19:00 WIB</span>
+                    <button
+                      type="button"
+                      onclick={() => showToast("Berhasil mendaftar webinar! Link Zoom akan dikirim via email.")}
+                      class="text-xs font-bold text-brand-red hover:underline cursor-pointer"
+                    >
+                      Daftar →
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+
+          <!-- ===== Active Servers Quick View ===== -->
+          <div class="bg-white rounded-[24px] border border-neutral-200/90 shadow-sm p-6 sm:p-7">
+            <div class="flex items-center justify-between mb-5">
+              <h2 class="text-base sm:text-lg font-extrabold text-neutral-dark tracking-tight flex items-center gap-2">
+                <span class="material-symbols-outlined text-[20px] text-emerald-600">dns</span>
+                Server Aktif
+              </h2>
+              <button
+                type="button"
+                onclick={() => { activeMenu = 'vm'; }}
+                class="text-xs font-bold text-brand-red hover:underline cursor-pointer"
+              >
+                Lihat Semua →
+              </button>
+            </div>
+            
+            <div class="space-y-3">
+              {#each instances as server (server.id)}
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-neutral-50/70 border border-neutral-100 hover:border-neutral-200 transition-colors">
+                  <div class="flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl {server.status === 'running' ? 'bg-emerald-50 text-emerald-600' : server.status === 'rebooting' ? 'bg-amber-50 text-amber-600' : 'bg-neutral-100 text-neutral-400'} flex items-center justify-center flex-shrink-0">
+                      <span class="material-symbols-outlined text-[20px]">{server.osIcon}</span>
+                    </div>
+                    <div>
+                      <span class="text-sm font-bold text-neutral-dark block">{server.name}</span>
+                      <span class="text-[11px] text-neutral-400">{server.os} • {server.ip}</span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <span class="text-xs text-neutral-400 font-medium">{server.cpu} • {server.ram}</span>
+                    {#if server.status === "running"}
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        Running
+                      </span>
+                    {:else if server.status === "rebooting"}
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>
+                        Rebooting
+                      </span>
+                    {:else}
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-neutral-100 text-neutral-500 border border-neutral-200">
+                        <span class="w-1.5 h-1.5 rounded-full bg-neutral-400"></span>
+                        Stopped
+                      </span>
+                    {/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </div>
+
+          <!-- ===== Quick Actions Grid ===== -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onclick={() => (activeMenu = 'vm')}
+              class="bg-white rounded-[20px] border border-neutral-200/90 shadow-sm p-5 flex flex-col items-center gap-3 hover:shadow-md hover:border-brand-red/30 transition-all cursor-pointer group"
+            >
+              <div class="w-11 h-11 rounded-xl bg-brand-red-subtle text-brand-red flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span class="material-symbols-outlined text-[22px]">add_circle</span>
+              </div>
+              <span class="text-xs font-bold text-neutral-dark">Deploy VM Baru</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => (activeMenu = 'catalog')}
+              class="bg-white rounded-[20px] border border-neutral-200/90 shadow-sm p-5 flex flex-col items-center gap-3 hover:shadow-md hover:border-purple-300 transition-all cursor-pointer group"
+            >
+              <div class="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span class="material-symbols-outlined text-[22px]">grid_view</span>
+              </div>
+              <span class="text-xs font-bold text-neutral-dark">App Catalog</span>
+            </button>
             <button
               type="button"
               onclick={() => (activeMenu = 'keystore')}
-              class="px-5 py-2.5 rounded-xl border border-neutral-200 hover:border-brand-red/40 hover:text-brand-red text-neutral-dark font-bold text-xs whitespace-nowrap transition-all shadow-sm cursor-pointer"
+              class="bg-white rounded-[20px] border border-neutral-200/90 shadow-sm p-5 flex flex-col items-center gap-3 hover:shadow-md hover:border-amber-300 transition-all cursor-pointer group"
             >
-              Kelola SSH Keys
+              <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span class="material-symbols-outlined text-[22px]">key</span>
+              </div>
+              <span class="text-xs font-bold text-neutral-dark">SSH Keys</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => (activeMenu = 'helpdesk')}
+              class="bg-white rounded-[20px] border border-neutral-200/90 shadow-sm p-5 flex flex-col items-center gap-3 hover:shadow-md hover:border-blue-300 transition-all cursor-pointer group"
+            >
+              <div class="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span class="material-symbols-outlined text-[22px]">headphones</span>
+              </div>
+              <span class="text-xs font-bold text-neutral-dark">Helpdesk</span>
             </button>
           </div>
 
-          <!-- Live Infrastructure Status Footnote -->
-          <div class="mt-8 pt-6 border-t border-neutral-200/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-400">
+          <!-- Live Infrastructure Status Footer -->
+          <div class="pt-4 border-t border-neutral-200/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-400">
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span class="font-medium text-neutral-600">Datacenter Gd. Cyber 1 Jakarta (Tier-3) • OpenIXP &amp; IIX Operational</span>
