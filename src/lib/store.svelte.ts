@@ -1,341 +1,153 @@
+import { ApiError, controlPlaneApi, DEFAULT_CONTROL_PLANE_URL, normalizeBaseUrl } from './api';
+import type {
+  BillingOverview,
+  DashboardStats,
+  DatabaseEngine,
+  Deployment,
+  GitHubBranch,
+  GitHubRepo,
+  HealthStatus,
+  HostingPackage,
+  ManagedDatabase,
+  PlanType,
+  Project,
+  ProjectDomain,
+  PurchaseVPSResult,
+  TerminalResult,
+  User,
+  VPSAction,
+  VPSInstance,
+  VPSOrder,
+  VPSPlan,
+  VPSTemplate,
+  WalletTransaction,
+  WorkerNode
+} from './types';
 import {
-  FRAMEWORK_META,
+  DEFAULT_HOSTING_PACKAGES,
+  DEFAULT_VPS_PLANS,
+  DEFAULT_VPS_TEMPLATES,
   isTerminalStatus,
-  type BillingState,
-  type Deployment,
-  type Framework,
-  type GitHubRepo,
-  type PlanType,
-  type Project,
-  type User,
-  type WorkerNode
+  isVPSTransitioning
 } from './types';
 
-const STORAGE_KEY = 'starship_paas_demo_v1';
+const SESSION_KEY = 'sspanel_session_v1';
 
-interface PersistedState {
+interface PersistedSession {
+  apiBaseUrl: string;
+  token: string | null;
+  githubAccessToken: string;
   user: User | null;
-  projects: Project[];
-  deployments: Deployment[];
-  nodes: WorkerNode[];
-  billing: BillingState;
 }
 
-const DEFAULT_REPOS: GitHubRepo[] = [
-  {
-    id: 101,
-    name: 'tokoku-storefront',
-    fullName: 'developer/tokoku-storefront',
-    private: false,
-    htmlUrl: 'https://github.com/developer/tokoku-storefront',
-    description: 'Etalase e-commerce UMKM dengan Next.js static export & Tailwind',
-    defaultBranch: 'main',
-    detectedFramework: 'nextjs',
-    updatedAt: '2 jam lalu'
-  },
-  {
-    id: 102,
-    name: 'landing-kopi-senja',
-    fullName: 'developer/landing-kopi-senja',
-    private: false,
-    htmlUrl: 'https://github.com/developer/landing-kopi-senja',
-    description: 'Website profil & menu interaktif berbasis Vite + Svelte 5',
-    defaultBranch: 'main',
-    detectedFramework: 'svelte',
-    updatedAt: 'Kemarin'
-  },
-  {
-    id: 103,
-    name: 'internal-admin-portal',
-    fullName: 'developer/internal-admin-portal',
-    private: true,
-    htmlUrl: 'https://github.com/developer/internal-admin-portal',
-    description: 'Dashboard internal private repo menggunakan Vite + TypeScript',
-    defaultBranch: 'main',
-    detectedFramework: 'vite',
-    updatedAt: '3 hari lalu'
-  },
-  {
-    id: 104,
-    name: 'docs-api-gateway',
-    fullName: 'developer/docs-api-gateway',
-    private: false,
-    htmlUrl: 'https://github.com/developer/docs-api-gateway',
-    description: 'Dokumentasi layanan Go + portal web statis',
-    defaultBranch: 'main',
-    detectedFramework: 'golang',
-    updatedAt: '1 minggu lalu'
-  },
-  {
-    id: 105,
-    name: 'portofolio-minimal',
-    fullName: 'developer/portofolio-minimal',
-    private: false,
-    htmlUrl: 'https://github.com/developer/portofolio-minimal',
-    description: 'Halaman statis HTML/CSS/JS ringan tanpa build step',
-    defaultBranch: 'main',
-    detectedFramework: 'static',
-    updatedAt: '2 minggu lalu'
+function loadSession(): PersistedSession {
+  if (typeof window === 'undefined') {
+    return {
+      apiBaseUrl: DEFAULT_CONTROL_PLANE_URL,
+      token: null,
+      githubAccessToken: '',
+      user: null
+    };
   }
-];
-
-function createSeedState(): PersistedState {
-  const now = Date.now();
-  const minsAgo = (m: number) => new Date(now - m * 60_000).toISOString();
-
-  return {
-    user: null,
-    projects: [
-      {
-        id: 'prj_8a4f2c19',
-        userId: 'usr_demo_01',
-        name: 'tokoku-storefront',
-        slug: 'prj-8a4f2c19',
-        repoUrl: 'https://github.com/developer/tokoku-storefront',
-        branch: 'main',
-        framework: 'nextjs',
-        envVars: {
-          NEXT_PUBLIC_SITE_NAME: 'TokoKu Indonesia',
-          NEXT_PUBLIC_API_URL: 'https://api.tokoku.id/v1',
-          STRIPE_PUBLIC_KEY: 'pk_live_sample_redacted_9876'
-        },
-        liveUrl: 'https://prj-8a4f2c19.starship.id',
-        isPrivateRepo: false,
-        createdAt: minsAgo(1440),
-        updatedAt: minsAgo(18)
-      },
-      {
-        id: 'prj_3d91b7e0',
-        userId: 'usr_demo_01',
-        name: 'landing-kopi-senja',
-        slug: 'prj-3d91b7e0',
-        repoUrl: 'https://github.com/developer/landing-kopi-senja',
-        branch: 'main',
-        framework: 'svelte',
-        envVars: {
-          VITE_LOCALE: 'id-ID'
-        },
-        liveUrl: 'https://prj-3d91b7e0.starship.id',
-        isPrivateRepo: false,
-        createdAt: minsAgo(2880),
-        updatedAt: minsAgo(125)
-      },
-      {
-        id: 'prj_5c02e8a4',
-        userId: 'usr_demo_01',
-        name: 'portofolio-minimal',
-        slug: 'prj-5c02e8a4',
-        repoUrl: 'https://github.com/developer/portofolio-minimal',
-        branch: 'main',
-        framework: 'static',
-        envVars: {},
-        liveUrl: 'https://prj-5c02e8a4.starship.id',
-        isPrivateRepo: false,
-        createdAt: minsAgo(4320),
-        updatedAt: minsAgo(600)
-      }
-    ],
-    deployments: [
-      {
-        id: 'dpl_9f12a4b8',
-        projectId: 'prj_8a4f2c19',
-        nodeId: 'starship-worker-01',
-        buildId: 'bld_4a8c12f0',
-        branch: 'main',
-        commitHash: 'c7d8e9f',
-        commitMessage: 'feat: optimasi checkout QRIS & katalog produk',
-        triggerSource: 'git_push',
-        status: 'READY',
-        url: 'https://prj-8a4f2c19.starship.id',
-        buildLogs: [
-          '[10:02:11] Build bld_4a8c12f0 queued for project prj_8a4f2c19',
-          '[10:02:11] Cloning https://github.com/developer/tokoku-storefront (branch: main)...',
-          '[10:02:13] Checking out commit c7d8e9f...',
-          '[10:02:14] Framework resolved: nextjs',
-          '[10:02:14] Running npm ci...',
-          '[10:02:26] added 312 packages in 12s',
-          '[10:02:26] Running npm run build...',
-          '[10:02:38] Route (app) / -> static export generated in out/',
-          '[10:02:39] Staging site artifacts from out...',
-          '[10:02:40] Deployed successfully at https://prj-8a4f2c19.starship.id'
-        ].join('\n'),
-        buildDurationSeconds: 29,
-        createdAt: minsAgo(19),
-        updatedAt: minsAgo(18)
-      },
-      {
-        id: 'dpl_6b21e0c3',
-        projectId: 'prj_3d91b7e0',
-        nodeId: 'starship-worker-02',
-        buildId: 'bld_8e19d2a1',
-        branch: 'main',
-        commitHash: 'a1b2c3d',
-        commitMessage: 'style: update daftar menu seasonal & jam buka',
-        triggerSource: 'manual',
-        status: 'READY',
-        url: 'https://prj-3d91b7e0.starship.id',
-        buildLogs: [
-          '[08:15:02] Build bld_8e19d2a1 queued for project prj_3d91b7e0',
-          '[08:15:02] Cloning https://github.com/developer/landing-kopi-senja (branch: main)...',
-          '[08:15:04] Framework resolved: svelte',
-          '[08:15:05] Running npm ci...',
-          '[08:15:14] Running npm run build...',
-          '[08:15:19] vite v8.3.4 building for production -> dist/',
-          '[08:15:20] Deployed successfully at https://prj-3d91b7e0.starship.id'
-        ].join('\n'),
-        buildDurationSeconds: 18,
-        createdAt: minsAgo(126),
-        updatedAt: minsAgo(125)
-      },
-      {
-        id: 'dpl_1e44d5f9',
-        projectId: 'prj_5c02e8a4',
-        nodeId: 'starship-worker-01',
-        buildId: 'bld_0c22f9b3',
-        branch: 'main',
-        commitHash: '88f1a09',
-        commitMessage: 'chore: perbarui CV & link proyek terbaru',
-        triggerSource: 'initial',
-        status: 'READY',
-        url: 'https://prj-5c02e8a4.starship.id',
-        buildLogs: [
-          '[00:20:04] Build bld_0c22f9b3 queued for project prj_5c02e8a4',
-          '[00:20:04] Cloning https://github.com/developer/portofolio-minimal (branch: main)...',
-          '[00:20:05] Framework resolved: static',
-          '[00:20:06] Staging site artifacts from root (filtering .env* & .git)...',
-          '[00:20:06] Deployed successfully at https://prj-5c02e8a4.starship.id'
-        ].join('\n'),
-        buildDurationSeconds: 2,
-        createdAt: minsAgo(601),
-        updatedAt: minsAgo(600)
-      }
-    ],
-    nodes: [
-      {
-        nodeId: 'starship-worker-01',
-        role: 'data-plane',
-        status: 'HEALTHY',
-        isReady: true,
-        url: 'http://localhost:8085',
-        cpuUsagePercent: 18.4,
-        memoryFreeMb: 3120,
-        diskFreeMb: 42800,
-        activeDeployments: 2,
-        activeSitesCount: 2,
-        lastHeartbeat: minsAgo(0)
-      },
-      {
-        nodeId: 'starship-worker-02',
-        role: 'data-plane',
-        status: 'HEALTHY',
-        isReady: true,
-        url: 'http://localhost:8086',
-        cpuUsagePercent: 11.2,
-        memoryFreeMb: 3640,
-        diskFreeMb: 48200,
-        activeDeployments: 1,
-        activeSitesCount: 1,
-        lastHeartbeat: minsAgo(0)
-      }
-    ],
-    billing: {
-      plan: 'hobby',
-      buildMinutesUsed: 14,
-      buildMinutesLimit: 100,
-      bandwidthGb: 4.2,
-      bandwidthLimitGb: 50
-    }
-  };
-}
-
-function loadInitialState(): PersistedState {
-  if (typeof window === 'undefined') return createSeedState();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedState();
-    const parsed = JSON.parse(raw) as PersistedState;
-    if (!Array.isArray(parsed.projects) || !Array.isArray(parsed.deployments)) {
-      return createSeedState();
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) {
+      return {
+        apiBaseUrl: DEFAULT_CONTROL_PLANE_URL,
+        token: null,
+        githubAccessToken: '',
+        user: null
+      };
     }
-    // Recover any interrupted builds from a page reload cleanly
-    parsed.deployments = parsed.deployments.map((d) =>
-      isTerminalStatus(d.status)
-        ? d
-        : {
-            ...d,
-            status: 'ERROR',
-            errorMessage: 'Simulasi build terputus saat halaman dimuat ulang.',
-            buildLogs: `${d.buildLogs}\n[ERROR] Build interrupted on browser reload`
-          }
-    );
-    return parsed;
+    const parsed = JSON.parse(raw) as Partial<PersistedSession>;
+    return {
+      apiBaseUrl:
+        typeof parsed.apiBaseUrl === 'string' && parsed.apiBaseUrl.trim() !== ''
+          ? normalizeBaseUrl(parsed.apiBaseUrl)
+          : DEFAULT_CONTROL_PLANE_URL,
+      token: typeof parsed.token === 'string' ? parsed.token : null,
+      githubAccessToken: typeof parsed.githubAccessToken === 'string' ? parsed.githubAccessToken : '',
+      user: parsed.user ?? null
+    };
   } catch {
-    return createSeedState();
+    return {
+      apiBaseUrl: DEFAULT_CONTROL_PLANE_URL,
+      token: null,
+      githubAccessToken: '',
+      user: null
+    };
   }
 }
 
-function randomHex(len: number): string {
-  const chars = '0123456789abcdef';
-  let out = '';
-  for (let i = 0; i < len; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
-function formatClock(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
-}
-
-export function slugifyName(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'starship-app';
-}
-
-class StarshipStore {
+class SSPanelStore {
+  apiBaseUrl = $state<string>(DEFAULT_CONTROL_PLANE_URL);
+  token = $state<string | null>(null);
+  githubAccessToken = $state<string>('');
   user = $state<User | null>(null);
+
+  healthState = $state<'unknown' | 'checking' | 'online' | 'offline'>('unknown');
+  healthInfo = $state<HealthStatus | null>(null);
+  healthError = $state<string>('');
+
   projects = $state<Project[]>([]);
-  deployments = $state<Deployment[]>([]);
+  deploymentsByProject = $state<Record<string, Deployment[]>>({});
+  projectDomainsByProject = $state<Record<string, ProjectDomain[]>>({});
   nodes = $state<WorkerNode[]>([]);
-  billing = $state<BillingState>({
-    plan: 'hobby',
-    buildMinutesUsed: 14,
-    buildMinutesLimit: 100,
-    bandwidthGb: 4.2,
-    bandwidthLimitGb: 50
-  });
-  githubRepos = $state<GitHubRepo[]>(DEFAULT_REPOS);
+  billing = $state<BillingOverview | null>(null);
+  hostingPackages = $state<HostingPackage[]>(DEFAULT_HOSTING_PACKAGES);
+  dashboardStats = $state<DashboardStats | null>(null);
+  walletBalance = $state<number>(0);
+  walletTransactions = $state<WalletTransaction[]>([]);
+  databases = $state<ManagedDatabase[]>([]);
+  databaseQuotaUsed = $state<number>(0);
+  databaseQuotaMax = $state<number>(3);
+  githubRepos = $state<GitHubRepo[]>([]);
+  vpsPlans = $state<VPSPlan[]>(DEFAULT_VPS_PLANS);
+  vpsTemplates = $state<VPSTemplate[]>(DEFAULT_VPS_TEMPLATES);
+  vpsInstances = $state<VPSInstance[]>([]);
+  vpsOrders = $state<VPSOrder[]>([]);
+
+  isBootstrapping = $state<boolean>(false);
+  isLoadingDashboard = $state<boolean>(false);
+  isLoadingRepos = $state<boolean>(false);
+  isLoadingVPS = $state<boolean>(false);
+  isLoadingDatabases = $state<boolean>(false);
   toast = $state<{ message: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
-  private activeTimers = new Map<string, number[]>();
   private toastTimer: number | null = null;
+  private pollTimers = new Map<string, number>();
+  private vpsPollTimer: number | null = null;
 
   constructor() {
-    const initial = loadInitialState();
-    this.user = initial.user;
-    this.projects = initial.projects;
-    this.deployments = initial.deployments;
-    this.nodes = initial.nodes;
-    this.billing = initial.billing;
+    const session = loadSession();
+    this.apiBaseUrl = session.apiBaseUrl;
+    this.token = session.token;
+    this.githubAccessToken = session.githubAccessToken;
+    this.user = session.user;
   }
 
-  private persist() {
+  get allDeployments(): Deployment[] {
+    const combined: Deployment[] = [];
+    for (const list of Object.values(this.deploymentsByProject)) {
+      combined.push(...list);
+    }
+    return combined.sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  private persistSession() {
     if (typeof window === 'undefined') return;
     try {
-      const snapshot: PersistedState = {
-        user: this.user,
-        projects: this.projects,
-        deployments: this.deployments,
-        nodes: this.nodes,
-        billing: this.billing
+      const payload: PersistedSession = {
+        apiBaseUrl: this.apiBaseUrl,
+        token: this.token,
+        githubAccessToken: this.githubAccessToken,
+        user: this.user
       };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
     } catch {
-      // Ignore quota/storage issues in private mode
+      // Ignore storage failures in private browsing
     }
   }
 
@@ -345,7 +157,7 @@ class StarshipStore {
       if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
       this.toastTimer = window.setTimeout(() => {
         this.toast = null;
-      }, 3600);
+      }, 4200);
     }
   }
 
@@ -353,475 +165,1156 @@ class StarshipStore {
     this.toast = null;
   }
 
-  signInWithGitHub(username = 'developer') {
-    const clean = username.trim() || 'developer';
-    this.user = {
-      id: 'usr_demo_01',
-      name: 'Dimas Putra',
-      email: `${clean}@users.noreply.github.com`,
-      githubUsername: clean,
-      githubConnected: true,
-      avatarInitials: 'DP'
-    };
-    this.persist();
-    this.notify(`Terhubung ke GitHub (@${clean}). Repo siap di-import!`, 'success');
+  async setApiBaseUrl(nextUrl: string): Promise<boolean> {
+    this.apiBaseUrl = normalizeBaseUrl(nextUrl || DEFAULT_CONTROL_PLANE_URL);
+    this.persistSession();
+    return this.checkHealth();
   }
 
-  signInWithEmail(email: string, name?: string) {
-    const cleanEmail = email.trim().toLowerCase();
-    const display = name?.trim() || cleanEmail.split('@')[0] || 'Developer';
-    const initials = display
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() || '')
-      .join('');
-    this.user = {
-      id: 'usr_demo_01',
-      name: display,
-      email: cleanEmail,
-      githubConnected: false,
-      avatarInitials: initials || 'ST'
-    };
-    this.persist();
-    this.notify(`Selamat datang kembali, ${display}!`, 'success');
+  async checkHealth(): Promise<boolean> {
+    this.healthState = 'checking';
+    this.healthError = '';
+    try {
+      const data = await controlPlaneApi.checkHealth(this.apiBaseUrl);
+      this.healthInfo = data;
+      this.healthState = 'online';
+      return true;
+    } catch (err) {
+      this.healthInfo = null;
+      this.healthState = 'offline';
+      this.healthError = err instanceof Error ? err.message : 'Control Plane tidak merespons.';
+      return false;
+    }
   }
 
-  connectGitHubAccount(username = 'developer') {
-    if (!this.user) return;
-    this.user = {
-      ...this.user,
-      githubConnected: true,
-      githubUsername: username
-    };
-    this.persist();
-    this.notify(`Akun GitHub @${username} berhasil dihubungkan.`, 'success');
+  async bootstrap(): Promise<void> {
+    if (this.isBootstrapping) return;
+    this.isBootstrapping = true;
+    try {
+      await Promise.allSettled([
+        this.checkHealth(),
+        this.refreshVPSPlans(),
+        this.refreshPackages()
+      ]);
+      if (this.token) {
+        try {
+          const me = await controlPlaneApi.getMe(this.apiBaseUrl, this.token);
+          this.user = me;
+          this.walletBalance = me.balance_idr ?? 0;
+          this.persistSession();
+          await this.refreshDashboard();
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+            this.clearAuthState();
+            this.notify(
+              'Sesi lama sudah tidak ditemukan di Control Plane. Silakan masuk kembali.',
+              'info'
+            );
+          }
+        }
+      }
+    } finally {
+      this.isBootstrapping = false;
+    }
+  }
+
+  private clearAuthState() {
+    this.stopAllPollers();
+    this.token = null;
+    this.user = null;
+    this.githubAccessToken = '';
+    this.projects = [];
+    this.deploymentsByProject = {};
+    this.projectDomainsByProject = {};
+    this.billing = null;
+    this.dashboardStats = null;
+    this.walletBalance = 0;
+    this.walletTransactions = [];
+    this.databases = [];
+    this.githubRepos = [];
+    this.vpsInstances = [];
+    this.vpsOrders = [];
+    this.persistSession();
+  }
+
+  async signUpWithEmail(input: {
+    email: string;
+    password: string;
+    name: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const auth = await controlPlaneApi.register(this.apiBaseUrl, input);
+      this.token = auth.token;
+      this.user = auth.user;
+      this.persistSession();
+      this.notify(`Akun SSPanel terdaftar: ${auth.user.name}`, 'success');
+      await this.refreshDashboard();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Registrasi gagal.';
+      return { ok: false, error: msg };
+    }
+  }
+
+  async signInWithEmail(input: {
+    email: string;
+    password: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const auth = await controlPlaneApi.login(this.apiBaseUrl, input);
+      this.token = auth.token;
+      this.user = auth.user;
+      this.persistSession();
+      this.notify(`Selamat datang kembali, ${auth.user.name}!`, 'success');
+      await this.refreshDashboard();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Login gagal.';
+      return { ok: false, error: msg };
+    }
+  }
+
+  async signInWithGitHub(input: {
+    token?: string;
+    code?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const auth = await controlPlaneApi.loginWithGitHub(this.apiBaseUrl, input);
+      this.token = auth.token;
+      this.user = auth.user;
+      this.walletBalance = auth.user.balance_idr ?? 0;
+      this.githubAccessToken = input.token ?? '';
+      this.persistSession();
+      this.notify(`Terhubung via GitHub sebagai ${auth.user.name}!`, 'success');
+      await this.refreshDashboard();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'GitHub login gagal.';
+      return { ok: false, error: msg };
+    }
+  }
+
+  async getGoogleOAuthURL(state = 'sspanel_google_oauth'): Promise<{ url?: string; error?: string }> {
+    try {
+      const res = await controlPlaneApi.getGoogleAuthUrl(this.apiBaseUrl, state);
+      return { url: res.auth_url };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal mengambil Google Auth URL.' };
+    }
+  }
+
+  async signInWithGoogle(input: {
+    code?: string;
+    token?: string;
+    email?: string;
+    name?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const auth = await controlPlaneApi.loginWithGoogle(this.apiBaseUrl, input);
+      this.token = auth.token;
+      this.user = auth.user;
+      this.walletBalance = auth.user.balance_idr ?? 0;
+      this.persistSession();
+      this.notify(`Terhubung via Google sebagai ${auth.user.name}!`, 'success');
+      await this.refreshDashboard();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google login gagal.';
+      return { ok: false, error: msg };
+    }
+  }
+
+  async updateProfile(input: {
+    name?: string;
+    avatar_url?: string;
+    default_ssh_key?: string;
+    current_password?: string;
+    new_password?: string;
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const updated = await controlPlaneApi.updateProfile(this.apiBaseUrl, this.token, input);
+      this.user = updated;
+      this.persistSession();
+      this.notify('Profil & keamanan akun berhasil diperbarui.', 'success');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui profil.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }
+
+  async getGitHubOAuthURL(state = 'sspanel_gh_login'): Promise<{ url?: string; error?: string }> {
+    try {
+      const res = await controlPlaneApi.getGitHubAuthUrl(this.apiBaseUrl, state);
+      return { url: res.auth_url };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal mengambil Auth URL.' };
+    }
+  }
+
+  async handleOAuthRedirectCallback(): Promise<{
+    handled: boolean;
+    page?: 'login' | 'dashboard';
+    tab?: 'overview' | 'projects';
+    error?: string;
+  }> {
+    if (typeof window === 'undefined' || !window.location.search) {
+      return { handled: false };
+    }
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const state = params.get('state') ?? '';
+    const oauthError = params.get('error');
+    const oauthErrorDesc = params.get('error_description');
+
+    if (!code && !oauthError) {
+      return { handled: false };
+    }
+
+    // Clear one-time OAuth query parameters immediately so refreshes won't re-submit them
+    const cleanTarget =
+      state === 'sspanel_gh_connect'
+        ? '#/dashboard/projects'
+        : oauthError
+          ? '#/login'
+          : '#/dashboard';
+    window.history.replaceState({}, document.title, `${window.location.pathname}${cleanTarget}`);
+
+    if (oauthError) {
+      const msg = oauthErrorDesc || `Otorisasi OAuth ditolak (${oauthError}).`;
+      this.notify(msg, 'error');
+      return { handled: true, page: 'login', error: msg };
+    }
+
+    if (!code) {
+      return { handled: false };
+    }
+
+    if (state === 'sspanel_gh_connect' && this.token) {
+      const res = await this.connectGitHubIntegration(code);
+      if (!res.ok) {
+        const msg = res.error || 'Gagal menghubungkan akun GitHub.';
+        this.notify(msg, 'error');
+        return { handled: true, page: 'dashboard', tab: 'projects', error: msg };
+      }
+      return { handled: true, page: 'dashboard', tab: 'projects' };
+    }
+
+    if (state.startsWith('sspanel_google')) {
+      const res = await this.signInWithGoogle({ code });
+      if (!res.ok) {
+        const msg = res.error || 'Autentikasi Google OAuth gagal.';
+        this.notify(msg, 'error');
+        return { handled: true, page: 'login', error: msg };
+      }
+      return { handled: true, page: 'dashboard', tab: 'overview' };
+    }
+
+    const res = await this.signInWithGitHub({ code });
+    if (!res.ok) {
+      const msg = res.error || 'Autentikasi GitHub OAuth gagal.';
+      this.notify(msg, 'error');
+      return { handled: true, page: 'login', error: msg };
+    }
+    return { handled: true, page: 'dashboard', tab: 'overview' };
+  }
+
+  async connectGitHubIntegration(codeOrToken: string): Promise<{ ok: boolean; error?: string }> {
+    const clean = codeOrToken.trim();
+    if (!clean) return { ok: false, error: 'Masukkan GitHub OAuth code atau Personal Access Token.' };
+    try {
+      if (clean.startsWith('gho_') || clean.startsWith('ghp_')) {
+        this.githubAccessToken = clean;
+        this.persistSession();
+        if (this.user) {
+          this.user = { ...this.user, github_connected: true };
+        }
+      } else {
+        const res = await controlPlaneApi.exchangeGitHubCallback(
+          this.apiBaseUrl,
+          clean,
+          this.token
+        );
+        this.githubAccessToken = res.access_token;
+        this.persistSession();
+        if (this.token) {
+          this.user = await controlPlaneApi.getMe(this.apiBaseUrl, this.token);
+        }
+      }
+      await this.fetchGitHubRepos();
+      this.notify('Integrasi GitHub berhasil terhubung.', 'success');
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Gagal menghubungkan GitHub.' };
+    }
   }
 
   signOut() {
-    this.user = null;
-    this.persist();
-    this.notify('Kamu telah keluar dari STARSHIP Portal.', 'info');
-  }
-
-  resetDemoData() {
-    for (const timers of this.activeTimers.values()) {
-      timers.forEach((id) => window.clearTimeout(id));
-    }
-    this.activeTimers.clear();
-    const currentUser = this.user;
-    const fresh = createSeedState();
-    this.projects = fresh.projects;
-    this.deployments = fresh.deployments;
-    this.nodes = fresh.nodes;
-    this.billing = fresh.billing;
-    this.user = currentUser;
-    this.persist();
-    this.notify('Data demo berhasil di-reset ke kondisi awal.', 'info');
+    this.clearAuthState();
+    this.notify('Kamu telah keluar dari SSPanel.', 'info');
   }
 
   latestDeploymentFor(projectId: string): Deployment | undefined {
-    return this.deployments.find((d) => d.projectId === projectId);
+    return this.deploymentsByProject[projectId]?.[0];
   }
 
   deploymentsFor(projectId: string): Deployment[] {
-    return this.deployments.filter((d) => d.projectId === projectId);
+    return this.deploymentsByProject[projectId] ?? [];
   }
 
-  selectHealthyNode(): WorkerNode | null {
-    const eligible = this.nodes
-      .filter((n) => n.isReady && (n.status === 'HEALTHY' || n.status === 'ONLINE'))
-      .sort((a, b) => a.activeDeployments - b.activeDeployments || a.cpuUsagePercent - b.cpuUsagePercent);
-    return eligible[0] ?? null;
-  }
-
-  toggleNodeReady(nodeId: string) {
-    this.nodes = this.nodes.map((n) => {
-      if (n.nodeId !== nodeId) return n;
-      const nextReady = !n.isReady;
-      return {
-        ...n,
-        isReady: nextReady,
-        status: nextReady ? 'HEALTHY' : 'DEGRADED',
-        lastHeartbeat: new Date().toISOString()
-      };
-    });
-    this.persist();
-    const target = this.nodes.find((n) => n.nodeId === nodeId);
-    if (target) {
-      this.notify(
-        `${target.nodeId} sekarang ${target.isReady ? 'HEALTHY (/readyz 200)' : 'DEGRADED (/readyz 503)'}.`,
-        target.isReady ? 'success' : 'info'
-      );
+  async refreshPackages(): Promise<void> {
+    try {
+      const pkgs = await controlPlaneApi.listPackages(this.apiBaseUrl);
+      if (pkgs?.length) this.hostingPackages = pkgs;
+    } catch {
+      // Fallback to static package catalog when offline
     }
   }
 
-  createProjectAndDeploy(input: {
-    name: string;
-    repoUrl: string;
-    branch: string;
-    framework: Framework;
-    envVars: Record<string, string>;
-    isPrivateRepo?: boolean;
-    simulateFailure?: boolean;
-  }): { project?: Project; deployment?: Deployment; error?: string } {
-    if (
-      this.billing.plan === 'hobby' &&
-      this.billing.buildMinutesLimit !== null &&
-      this.billing.buildMinutesUsed >= this.billing.buildMinutesLimit
-    ) {
-      return {
-        error: 'Kuota 100 menit build paket Hobby telah habis. Upgrade ke Pro untuk melanjutkan deploy.'
-      };
-    }
+  async refreshDashboard(): Promise<void> {
+    if (!this.token) return;
+    this.isLoadingDashboard = true;
+    try {
+      const [
+        projectsRes,
+        nodesRes,
+        billingRes,
+        vpsRes,
+        ordersRes,
+        plansRes,
+        packagesRes,
+        statsRes,
+        walletRes,
+        dbRes
+      ] = await Promise.allSettled([
+        controlPlaneApi.listProjects(this.apiBaseUrl, this.token),
+        controlPlaneApi.listNodes(this.apiBaseUrl),
+        controlPlaneApi.getBilling(this.apiBaseUrl, this.token),
+        controlPlaneApi.listVPSInstances(this.apiBaseUrl, this.token),
+        controlPlaneApi.listVPSOrders(this.apiBaseUrl, this.token),
+        controlPlaneApi.listVPSPlans(this.apiBaseUrl),
+        controlPlaneApi.listPackages(this.apiBaseUrl),
+        controlPlaneApi.getDashboardStats(this.apiBaseUrl, this.token),
+        controlPlaneApi.getWallet(this.apiBaseUrl, this.token),
+        controlPlaneApi.listDatabases(this.apiBaseUrl, this.token)
+      ]);
 
-    const healthyNode = this.selectHealthyNode();
-    if (!healthyNode) {
-      return {
-        error: 'Tidak ada worker node sehat (semua /readyz 503). Aktifkan kembali salah satu node di tab Worker Nodes.'
-      };
-    }
+      if (projectsRes.status === 'fulfilled') {
+        this.projects = projectsRes.value ?? [];
+      } else if (projectsRes.reason instanceof ApiError && projectsRes.reason.status === 401) {
+        this.clearAuthState();
+        this.notify('Token sesi kedaluwarsa. Silakan login ulang.', 'error');
+        return;
+      }
 
-    const id = `prj_${randomHex(8)}`;
-    const slug = slugifyName(input.name);
-    const now = new Date().toISOString();
-    const liveUrl = `https://${slug}.starship.id`;
-
-    const project: Project = {
-      id,
-      userId: this.user?.id ?? 'usr_demo_01',
-      name: input.name.trim(),
-      slug,
-      repoUrl: input.repoUrl.trim(),
-      branch: input.branch.trim() || 'main',
-      framework: input.framework,
-      envVars: { ...input.envVars },
-      liveUrl,
-      isPrivateRepo: Boolean(input.isPrivateRepo),
-      createdAt: now,
-      updatedAt: now
-    };
-
-    this.projects = [project, ...this.projects];
-    const res = this.triggerDeployment(project.id, {
-      branch: project.branch,
-      triggerSource: 'initial',
-      commitMessage: 'chore: initial deployment via STARSHIP',
-      simulateFailure: input.simulateFailure
-    });
-
-    if (res.error) {
-      return { error: res.error };
-    }
-    return { project, deployment: res.deployment };
-  }
-
-  triggerDeployment(
-    projectId: string,
-    opts?: {
-      branch?: string;
-      commitHash?: string;
-      commitMessage?: string;
-      triggerSource?: 'manual' | 'git_push' | 'initial';
-      simulateFailure?: boolean;
-    }
-  ): { deployment?: Deployment; error?: string } {
-    const project = this.projects.find((p) => p.id === projectId);
-    if (!project) return { error: 'Project tidak ditemukan.' };
-
-    if (
-      this.billing.plan === 'hobby' &&
-      this.billing.buildMinutesLimit !== null &&
-      this.billing.buildMinutesUsed >= this.billing.buildMinutesLimit
-    ) {
-      return {
-        error: 'Kuota 100 menit build paket Hobby sudah penuh. Upgrade paket untuk deploy ulang.'
-      };
-    }
-
-    const node = this.selectHealthyNode();
-    if (!node) {
-      return {
-        error: '503 Service Unavailable — semua Worker Node sedang DEGRADED/OFFLINE.'
-      };
-    }
-
-    const depId = `dpl_${randomHex(8)}`;
-    const buildId = `bld_${randomHex(8)}`;
-    const commitHash = opts?.commitHash || randomHex(7);
-    const branch = opts?.branch || project.branch || 'main';
-    const now = new Date().toISOString();
-
-    const deployment: Deployment = {
-      id: depId,
-      projectId: project.id,
-      nodeId: node.nodeId,
-      buildId,
-      branch,
-      commitHash,
-      commitMessage:
-        opts?.commitMessage ||
-        (opts?.triggerSource === 'git_push'
-          ? 'feat: auto-deploy dari push ke branch ' + branch
-          : 'chore: manual redeploy dari STARSHIP Portal'),
-      triggerSource: opts?.triggerSource || 'manual',
-      status: 'QUEUED',
-      buildLogs: `[${formatClock()}] Build ${buildId} queued on ${node.nodeId} (${project.id})`,
-      buildDurationSeconds: 0,
-      createdAt: now,
-      updatedAt: now
-    };
-
-    this.deployments = [deployment, ...this.deployments];
-    this.bumpNodeDeployCount(node.nodeId, 1);
-    this.persist();
-
-    this.runBuildSimulation(deployment, project, Boolean(opts?.simulateFailure));
-    return { deployment };
-  }
-
-  private runBuildSimulation(deployment: Deployment, project: Project, simulateFailure: boolean) {
-    if (typeof window === 'undefined') return;
-    const meta = FRAMEWORK_META[project.framework];
-    const envKeys = Object.keys(project.envVars);
-    const envSummary =
-      envKeys.length > 0
-        ? `Injecting ${envKeys.length} build env var(s) (${envKeys.join(', ')}) — values redacted`
-        : 'No custom env vars configured';
-
-    const appendLine = (line: string, patch?: Partial<Deployment>) => {
-      const current = this.deployments.find((d) => d.id === deployment.id);
-      if (!current || isTerminalStatus(current.status)) return;
-      this.deployments = this.deployments.map((d) =>
-        d.id === deployment.id
-          ? {
-              ...d,
-              ...patch,
-              buildLogs: `${d.buildLogs}\n[${formatClock()}] ${line}`,
-              updatedAt: new Date().toISOString()
-            }
-          : d
-      );
-      this.persist();
-    };
-
-    const timers: number[] = [];
-
-    timers.push(
-      window.setTimeout(() => {
-        const authNote = project.isPrivateRepo
-          ? 'Using encrypted git_token header (token [REDACTED])'
-          : 'Public repository access';
-        appendLine(`Cloning ${project.repoUrl} (branch: ${deployment.branch})... ${authNote}`, {
-          status: 'BUILDING'
-        });
-      }, 450)
-    );
-
-    timers.push(
-      window.setTimeout(() => {
-        appendLine(`Checking out commit ${deployment.commitHash}...`);
-        appendLine(`Framework resolved: ${project.framework} (${meta.label}) • ${envSummary}`);
-      }, 1350)
-    );
-
-    if (simulateFailure) {
-      timers.push(
-        window.setTimeout(() => {
-          const errMsg =
-            project.framework === 'nextjs'
-              ? "nextjs produced '.next' without static 'out/' directory; set output: 'export' in next.config.*"
-              : `Build command "${meta.buildCommand}" exited with status 1`;
-          this.finishDeployment(deployment.id, project, {
-            status: 'ERROR',
-            errorMessage: errMsg,
-            logLine: `[ERROR] ${errMsg}`,
-            durationSec: 12
-          });
-        }, 2500)
-      );
-      this.activeTimers.set(deployment.id, timers);
-      return;
-    }
-
-    timers.push(
-      window.setTimeout(() => {
-        if (project.framework === 'static') {
-          appendLine('Skipping package install for static bundle...');
-        } else {
-          appendLine(`Running ${meta.buildCommand}...`);
+      if (nodesRes.status === 'fulfilled') {
+        this.nodes = nodesRes.value ?? [];
+      }
+      if (billingRes.status === 'fulfilled') {
+        this.billing = billingRes.value;
+        if (typeof billingRes.value.balance_idr === 'number') {
+          this.walletBalance = billingRes.value.balance_idr;
         }
-      }, 2200)
-    );
+      }
+      if (vpsRes.status === 'fulfilled') {
+        this.vpsInstances = vpsRes.value ?? [];
+        this.syncVPSPolling();
+      }
+      if (ordersRes.status === 'fulfilled') {
+        this.vpsOrders = ordersRes.value ?? [];
+      }
+      if (plansRes.status === 'fulfilled') {
+        if (plansRes.value.plans?.length) this.vpsPlans = plansRes.value.plans;
+        if (plansRes.value.templates?.length) this.vpsTemplates = plansRes.value.templates;
+      }
+      if (packagesRes.status === 'fulfilled' && packagesRes.value?.length) {
+        this.hostingPackages = packagesRes.value;
+      }
+      if (statsRes.status === 'fulfilled') {
+        this.dashboardStats = statsRes.value;
+        this.walletBalance = statsRes.value.balance_idr;
+      }
+      if (walletRes.status === 'fulfilled') {
+        this.walletBalance = walletRes.value.balance_idr;
+        this.walletTransactions = walletRes.value.transactions ?? [];
+      }
+      if (dbRes.status === 'fulfilled') {
+        this.databases = dbRes.value.databases ?? [];
+        this.databaseQuotaUsed = dbRes.value.quota_used;
+        this.databaseQuotaMax = dbRes.value.quota_max;
+      }
 
-    timers.push(
-      window.setTimeout(() => {
-        appendLine(`Staging artifacts from ${meta.outputDir} (filtering .env* & .git)...`, {
-          status: 'DEPLOYING'
-        });
-      }, 3300)
-    );
-
-    timers.push(
-      window.setTimeout(() => {
-        const durationSec = project.framework === 'static' ? 4 : 24;
-        this.finishDeployment(deployment.id, project, {
-          status: 'READY',
-          url: project.liveUrl,
-          logLine: `Deployed successfully at ${project.liveUrl}`,
-          durationSec
-        });
-      }, 4300)
-    );
-
-    this.activeTimers.set(deployment.id, timers);
-  }
-
-  private finishDeployment(
-    deploymentId: string,
-    project: Project,
-    outcome: {
-      status: 'READY' | 'ERROR';
-      url?: string;
-      errorMessage?: string;
-      logLine: string;
-      durationSec: number;
+      if (this.projects.length > 0) {
+        await Promise.allSettled(
+          this.projects.map((p) => this.fetchProjectDeployments(p.id))
+        );
+      }
+    } finally {
+      this.isLoadingDashboard = false;
     }
-  ) {
-    const existing = this.deployments.find((d) => d.id === deploymentId);
-    if (!existing || isTerminalStatus(existing.status)) return;
-
-    this.clearTimers(deploymentId);
-    this.bumpNodeDeployCount(existing.nodeId, -1, outcome.status === 'READY' ? 1 : 0);
-
-    const now = new Date().toISOString();
-    this.deployments = this.deployments.map((d) =>
-      d.id === deploymentId
-        ? {
-            ...d,
-            status: outcome.status,
-            url: outcome.url ?? d.url,
-            errorMessage: outcome.errorMessage,
-            buildDurationSeconds: outcome.durationSec,
-            buildLogs: `${d.buildLogs}\n[${formatClock()}] ${outcome.logLine}`,
-            updatedAt: now
-          }
-        : d
-    );
-
-    this.projects = this.projects.map((p) =>
-      p.id === project.id ? { ...p, updatedAt: now, liveUrl: outcome.url ?? p.liveUrl } : p
-    );
-
-    const minutes = Math.max(1, Math.ceil(outcome.durationSec / 60));
-    this.billing = {
-      ...this.billing,
-      buildMinutesUsed: this.billing.buildMinutesUsed + minutes
-    };
-
-    this.persist();
-    this.notify(
-      outcome.status === 'READY'
-        ? `${project.name} live di ${outcome.url}`
-        : `Build ${project.name} gagal — cek log error.`,
-      outcome.status === 'READY' ? 'success' : 'error'
-    );
   }
 
-  cancelDeployment(deploymentId: string) {
-    const dep = this.deployments.find((d) => d.id === deploymentId);
-    if (!dep || isTerminalStatus(dep.status)) return;
-
-    this.clearTimers(deploymentId);
-    this.bumpNodeDeployCount(dep.nodeId, -1);
-
-    this.deployments = this.deployments.map((d) =>
-      d.id === deploymentId
-        ? {
-            ...d,
-            status: 'CANCELED',
-            errorMessage: 'Build dibatalkan oleh user.',
-            buildLogs: `${d.buildLogs}\n[${formatClock()}] [ERROR] build canceled by request`,
-            updatedAt: new Date().toISOString()
-          }
-        : d
-    );
-    this.persist();
-    this.notify('Deployment berhasil dibatalkan (CANCELED).', 'info');
+  async refreshNodes(): Promise<void> {
+    try {
+      this.nodes = await controlPlaneApi.listNodes(this.apiBaseUrl);
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal mengambil daftar worker node.', 'error');
+    }
   }
 
-  updateProjectConfig(
-    projectId: string,
-    patch: { framework: Framework; branch: string; envVars: Record<string, string> }
-  ) {
-    this.projects = this.projects.map((p) =>
-      p.id === projectId
-        ? {
-            ...p,
-            framework: patch.framework,
-            branch: patch.branch.trim() || 'main',
-            envVars: { ...patch.envVars },
-            updatedAt: new Date().toISOString()
-          }
-        : p
-    );
-    this.persist();
-    this.notify('Konfigurasi & Environment Variables tersimpan (berlaku pada deploy berikutnya).', 'success');
+  async refreshBilling(): Promise<void> {
+    if (!this.token) return;
+    try {
+      this.billing = await controlPlaneApi.getBilling(this.apiBaseUrl, this.token);
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal memuat data billing.', 'error');
+    }
   }
 
-  deleteProject(projectId: string) {
-    const active = this.deployments.filter(
-      (d) => d.projectId === projectId && !isTerminalStatus(d.status)
-    );
-    active.forEach((d) => {
-      this.clearTimers(d.id);
-      this.bumpNodeDeployCount(d.nodeId, -1);
-    });
-
-    const hadReadySite = this.deployments.some((d) => d.projectId === projectId && d.status === 'READY');
-    if (hadReadySite) {
-      this.nodes = this.nodes.map((n, idx) =>
-        idx === 0 && n.activeSitesCount > 0 ? { ...n, activeSitesCount: n.activeSitesCount - 1 } : n
+  async fetchGitHubRepos(): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Silakan login terlebih dahulu.' };
+    this.isLoadingRepos = true;
+    try {
+      const repos = await controlPlaneApi.listGitHubRepos(
+        this.apiBaseUrl,
+        this.token,
+        this.githubAccessToken || undefined
       );
+      this.githubRepos = repos ?? [];
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memuat repository GitHub.';
+      return { ok: false, error: msg };
+    } finally {
+      this.isLoadingRepos = false;
     }
-
-    const name = this.projects.find((p) => p.id === projectId)?.name ?? projectId;
-    this.projects = this.projects.filter((p) => p.id !== projectId);
-    this.deployments = this.deployments.filter((d) => d.projectId !== projectId);
-    this.persist();
-    this.notify(`Project "${name}" dan file hosting di worker node telah dibersihkan.`, 'info');
   }
 
-  upgradePlan(plan: PlanType) {
-    this.billing = {
-      ...this.billing,
-      plan,
-      buildMinutesLimit: plan === 'hobby' ? 100 : null,
-      bandwidthLimitGb: plan === 'hobby' ? 50 : plan === 'pro' ? 500 : 2000
-    };
-    this.persist();
-    this.notify(`Paket berhasil diperbarui ke ${plan.toUpperCase()}!`, 'success');
+  async fetchRepoBranches(owner: string, repo: string): Promise<GitHubBranch[]> {
+    if (!this.token) return [];
+    try {
+      return await controlPlaneApi.listGitHubBranches(
+        this.apiBaseUrl,
+        this.token,
+        owner,
+        repo,
+        this.githubAccessToken || undefined
+      );
+    } catch {
+      return [];
+    }
   }
 
-  private bumpNodeDeployCount(nodeId: string, deployDelta: number, siteDelta = 0) {
-    this.nodes = this.nodes.map((n) =>
-      n.nodeId === nodeId
-        ? {
-            ...n,
-            activeDeployments: Math.max(0, n.activeDeployments + deployDelta),
-            activeSitesCount: Math.max(0, n.activeSitesCount + siteDelta),
-            lastHeartbeat: new Date().toISOString()
-          }
-        : n
+  async fetchProjectDeployments(projectId: string): Promise<Deployment[]> {
+    if (!this.token) return [];
+    try {
+      const list = await controlPlaneApi.listProjectDeployments(
+        this.apiBaseUrl,
+        this.token,
+        projectId
+      );
+      const sorted = [...(list ?? [])].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+      this.deploymentsByProject = {
+        ...this.deploymentsByProject,
+        [projectId]: sorted
+      };
+      const hasActive = sorted.some((d) => !isTerminalStatus(d.status));
+      if (hasActive) {
+        this.scheduleProjectPoll(projectId);
+      } else {
+        this.stopProjectPoll(projectId);
+      }
+      return sorted;
+    } catch {
+      return this.deploymentsByProject[projectId] ?? [];
+    }
+  }
+
+  private scheduleProjectPoll(projectId: string) {
+    if (typeof window === 'undefined' || this.pollTimers.has(projectId)) return;
+    const timerId = window.setInterval(async () => {
+      if (!this.token) {
+        this.stopProjectPoll(projectId);
+        return;
+      }
+      await this.fetchProjectDeployments(projectId);
+    }, 2000);
+    this.pollTimers.set(projectId, timerId);
+  }
+
+  private stopProjectPoll(projectId: string) {
+    const id = this.pollTimers.get(projectId);
+    if (id !== undefined && typeof window !== 'undefined') {
+      window.clearInterval(id);
+      this.pollTimers.delete(projectId);
+    }
+  }
+
+  stopAllPollers() {
+    if (typeof window !== 'undefined') {
+      for (const id of this.pollTimers.values()) {
+        window.clearInterval(id);
+      }
+      if (this.vpsPollTimer !== null) {
+        window.clearInterval(this.vpsPollTimer);
+        this.vpsPollTimer = null;
+      }
+    }
+    this.pollTimers.clear();
+  }
+
+  async refreshVPSPlans(): Promise<void> {
+    try {
+      const data = await controlPlaneApi.listVPSPlans(this.apiBaseUrl);
+      if (data.plans?.length) this.vpsPlans = data.plans;
+      if (data.templates?.length) this.vpsTemplates = data.templates;
+    } catch {
+      // Keep default catalog if Control Plane is offline while viewing public landing
+    }
+  }
+
+  async refreshVPS(): Promise<void> {
+    if (!this.token) return;
+    this.isLoadingVPS = true;
+    try {
+      const [instances, orders] = await Promise.all([
+        controlPlaneApi.listVPSInstances(this.apiBaseUrl, this.token),
+        controlPlaneApi.listVPSOrders(this.apiBaseUrl, this.token)
+      ]);
+      this.vpsInstances = instances ?? [];
+      this.vpsOrders = orders ?? [];
+      this.syncVPSPolling();
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal memuat daftar VPS.', 'error');
+    } finally {
+      this.isLoadingVPS = false;
+    }
+  }
+
+  private syncVPSPolling() {
+    if (typeof window === 'undefined') return;
+    const needsPoll = this.vpsInstances.some((v) => isVPSTransitioning(v.status));
+    if (needsPoll && this.vpsPollTimer === null) {
+      this.vpsPollTimer = window.setInterval(() => {
+        if (!this.token) {
+          this.stopAllPollers();
+          return;
+        }
+        void this.refreshVPS();
+      }, 2500);
+    } else if (!needsPoll && this.vpsPollTimer !== null) {
+      window.clearInterval(this.vpsPollTimer);
+      this.vpsPollTimer = null;
+    }
+  }
+
+  async refreshWalletAndStats(): Promise<void> {
+    if (!this.token) return;
+    const [walletRes, statsRes, billingRes] = await Promise.allSettled([
+      controlPlaneApi.getWallet(this.apiBaseUrl, this.token),
+      controlPlaneApi.getDashboardStats(this.apiBaseUrl, this.token),
+      controlPlaneApi.getBilling(this.apiBaseUrl, this.token)
+    ]);
+    if (walletRes.status === 'fulfilled') {
+      this.walletBalance = walletRes.value.balance_idr;
+      this.walletTransactions = walletRes.value.transactions ?? [];
+    }
+    if (statsRes.status === 'fulfilled') {
+      this.dashboardStats = statsRes.value;
+      this.walletBalance = statsRes.value.balance_idr;
+    }
+    if (billingRes.status === 'fulfilled') {
+      this.billing = billingRes.value;
+    }
+  }
+
+  async topUpWallet(
+    amount_idr: number,
+    payment_method = 'qris'
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const res = await controlPlaneApi.topUpWallet(this.apiBaseUrl, this.token, {
+        amount_idr,
+        payment_method
+      });
+      this.walletBalance = res.balance_idr;
+      this.walletTransactions = res.transactions ?? [];
+      if (this.user) {
+        this.user = { ...this.user, balance_idr: res.balance_idr };
+        this.persistSession();
+      }
+      await this.refreshWalletAndStats();
+      this.notify(`Top up berhasil! Saldo sekarang tersedia untuk deploy & VPS.`, 'success');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Top up gagal.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }
+
+  async subscribePackage(
+    plan: PlanType,
+    billingMode: 'payg' | 'monthly' = 'payg'
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const overview = await controlPlaneApi.subscribePackage(
+        this.apiBaseUrl,
+        this.token,
+        plan,
+        billingMode
+      );
+      this.billing = overview;
+      if (typeof overview.balance_idr === 'number') {
+        this.walletBalance = overview.balance_idr;
+      }
+      await Promise.allSettled([this.refreshWalletAndStats(), this.refreshDatabases()]);
+      const hourly = overview.subscription?.hourly_rate_idr ?? 0;
+      const cap = overview.subscription?.monthly_cap_idr ?? 0;
+      this.notify(
+        billingMode === 'payg' && hourly > 0
+          ? `Paket ${plan.toUpperCase()} aktif (Pay-As-You-Go Rp ${hourly}/jam • cap maks. Rp ${cap.toLocaleString('id-ID')}/bln).`
+          : `Paket ${plan.toUpperCase()} aktif.`,
+        'success'
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengaktifkan paket hosting.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }
+
+  async tickBillingUsage(hours = 1): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const res = await controlPlaneApi.tickBillingUsage(this.apiBaseUrl, this.token, hours);
+      if (res.overview) {
+        this.billing = res.overview;
+        if (typeof res.overview.balance_idr === 'number') {
+          this.walletBalance = res.overview.balance_idr;
+        }
+      }
+      await this.refreshWalletAndStats();
+      this.notify(
+        res.cap_reached
+          ? `Simulasi +${hours} jam selesai — batas bulanan Rp ${res.monthly_cap_idr.toLocaleString('id-ID')} sudah tercapai (tagihan sisa bulan Rp 0).`
+          : `Simulasi pemakaian +${hours} jam ditagih Rp ${res.charged_idr.toLocaleString('id-ID')} (total bulan ini Rp ${res.current_spend_idr.toLocaleString('id-ID')}/${res.monthly_cap_idr.toLocaleString('id-ID')}).`,
+        res.cap_reached ? 'info' : 'success'
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mensimulasikan tagihan per jam.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }
+
+  async refreshDatabases(): Promise<void> {
+    if (!this.token) return;
+    this.isLoadingDatabases = true;
+    try {
+      const res = await controlPlaneApi.listDatabases(this.apiBaseUrl, this.token);
+      this.databases = res.databases ?? [];
+      this.databaseQuotaUsed = res.quota_used;
+      this.databaseQuotaMax = res.quota_max;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal memuat daftar database.', 'error');
+    } finally {
+      this.isLoadingDatabases = false;
+    }
+  }
+
+  async createDatabase(input: {
+    name: string;
+    engine: DatabaseEngine;
+    project_id?: string;
+    storage_gb?: number;
+  }): Promise<{ db?: ManagedDatabase; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const db = await controlPlaneApi.createDatabase(this.apiBaseUrl, this.token, input);
+      this.databases = [db, ...this.databases];
+      this.databaseQuotaUsed = this.databases.length;
+      if (input.project_id) {
+        const refreshedPrj = await controlPlaneApi.getProject(
+          this.apiBaseUrl,
+          this.token,
+          input.project_id
+        );
+        this.projects = this.projects.map((p) => (p.id === refreshedPrj.id ? refreshedPrj : p));
+      }
+      await this.refreshWalletAndStats();
+      this.notify(
+        `Database ${db.engine.toUpperCase()} "${db.name}" siap dipakai!${input.project_id ? ' DATABASE_URL disuntikkan ke project.' : ''}`,
+        'success'
+      );
+      return { db };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat database.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
+  async attachDatabase(dbId: string, projectId: string): Promise<boolean> {
+    if (!this.token) return false;
+    try {
+      const updated = await controlPlaneApi.attachDatabase(
+        this.apiBaseUrl,
+        this.token,
+        dbId,
+        projectId
+      );
+      this.databases = this.databases.map((d) => (d.id === dbId ? updated : d));
+      const refreshedPrj = await controlPlaneApi.getProject(
+        this.apiBaseUrl,
+        this.token,
+        projectId
+      );
+      this.projects = this.projects.map((p) => (p.id === refreshedPrj.id ? refreshedPrj : p));
+      this.notify(`DATABASE_URL disuntikkan ke Env Vars project "${refreshedPrj.name}".`, 'success');
+      return true;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghubungkan database.', 'error');
+      return false;
+    }
+  }
+
+  async deleteDatabase(dbId: string): Promise<boolean> {
+    if (!this.token) return false;
+    try {
+      await controlPlaneApi.deleteDatabase(this.apiBaseUrl, this.token, dbId);
+      this.databases = this.databases.filter((d) => d.id !== dbId);
+      this.databaseQuotaUsed = this.databases.length;
+      await this.refreshWalletAndStats();
+      this.notify('Database berhasil dihapus.', 'info');
+      return true;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghapus database.', 'error');
+      return false;
+    }
+  }
+
+  async uploadProjectAndDeploy(input: {
+    name: string;
+    framework: string;
+    branch?: string;
+    env_vars: Record<string, string>;
+    file?: File | null;
+    artifact_name?: string;
+  }): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      let body: FormData | {
+        name: string;
+        framework: string;
+        branch?: string;
+        artifact_name?: string;
+        env_vars: Record<string, string>;
+      };
+      if (input.file) {
+        const fd = new FormData();
+        fd.append('name', input.name.trim());
+        fd.append('framework', input.framework);
+        fd.append('branch', input.branch?.trim() || 'main');
+        fd.append('env_vars', JSON.stringify(input.env_vars));
+        fd.append('file', input.file);
+        body = fd;
+      } else {
+        body = {
+          name: input.name.trim(),
+          framework: input.framework,
+          branch: input.branch?.trim() || 'main',
+          artifact_name: input.artifact_name?.trim() || 'source-bundle.zip',
+          env_vars: input.env_vars
+        };
+      }
+      const project = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, body);
+      this.projects = [project, ...this.projects];
+
+      try {
+        const deployment = await controlPlaneApi.triggerDeployment(
+          this.apiBaseUrl,
+          this.token,
+          project.id,
+          { branch: project.branch }
+        );
+        this.upsertDeployment(project.id, deployment);
+        if (!isTerminalStatus(deployment.status)) {
+          this.scheduleProjectPoll(project.id);
+        }
+        await this.refreshWalletAndStats();
+        this.notify(`Bundle "${project.artifact_name}" diupload & deployment dimulai!`, 'success');
+        return { project, deployment };
+      } catch (depErr) {
+        const msg =
+          depErr instanceof Error ? depErr.message : 'Upload berhasil, namun deploy gagal.';
+        this.notify(`Project terupload, tetapi deploy gagal: ${msg}`, 'error');
+        return { project, error: msg };
+      }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal mengunggah project.' };
+    }
+  }
+
+  async fetchProjectDomains(projectId: string): Promise<ProjectDomain[]> {
+    if (!this.token) return [];
+    try {
+      const list = await controlPlaneApi.listProjectDomains(
+        this.apiBaseUrl,
+        this.token,
+        projectId
+      );
+      this.projectDomainsByProject = {
+        ...this.projectDomainsByProject,
+        [projectId]: list ?? []
+      };
+      return list ?? [];
+    } catch {
+      return this.projectDomainsByProject[projectId] ?? [];
+    }
+  }
+
+  async addProjectDomain(
+    projectId: string,
+    domain: string
+  ): Promise<{ domain?: ProjectDomain; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const created = await controlPlaneApi.addProjectDomain(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        domain
+      );
+      const existing = this.projectDomainsByProject[projectId] ?? [];
+      this.projectDomainsByProject = {
+        ...this.projectDomainsByProject,
+        [projectId]: [created, ...existing]
+      };
+      this.notify(`Domain "${created.domain}" ditambahkan (status: menunggu verifikasi DNS).`, 'success');
+      return { domain: created };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menambah domain.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
+  async verifyProjectDomain(projectId: string, domainId: string): Promise<void> {
+    if (!this.token) return;
+    try {
+      const updated = await controlPlaneApi.verifyProjectDomain(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        domainId
+      );
+      const existing = this.projectDomainsByProject[projectId] ?? [];
+      this.projectDomainsByProject = {
+        ...this.projectDomainsByProject,
+        [projectId]: existing.map((d) => (d.id === domainId ? updated : d))
+      };
+      this.notify(`DNS domain "${updated.domain}" terverifikasi & SSL aktif!`, 'success');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal verifikasi domain.', 'error');
+    }
+  }
+
+  async deleteProjectDomain(projectId: string, domainId: string): Promise<void> {
+    if (!this.token) return;
+    try {
+      await controlPlaneApi.deleteProjectDomain(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        domainId
+      );
+      const existing = this.projectDomainsByProject[projectId] ?? [];
+      this.projectDomainsByProject = {
+        ...this.projectDomainsByProject,
+        [projectId]: existing.filter((d) => d.id !== domainId)
+      };
+      this.notify('Custom domain dihapus.', 'info');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghapus domain.', 'error');
+    }
+  }
+
+  async execProjectTerminal(
+    projectId: string,
+    command: string
+  ): Promise<{ result?: TerminalResult; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const result = await controlPlaneApi.execProjectTerminal(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        command
+      );
+      return { result };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Perintah terminal ditolak.' };
+    }
+  }
+
+  async purchaseVPS(input: {
+    plan_id: string;
+    name: string;
+    template: string;
+    node?: string;
+    ssh_keys: string[];
+    cloud_init_user?: string;
+    ip_config?: string;
+    nameserver?: string;
+    payment_method?: string;
+    pay_after_create?: boolean;
+  }): Promise<{ result?: PurchaseVPSResult; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const result = await controlPlaneApi.purchaseVPS(this.apiBaseUrl, this.token, input);
+      this.vpsInstances = [result.vps, ...this.vpsInstances.filter((v) => v.id !== result.vps.id)];
+      this.vpsOrders = [result.order, ...this.vpsOrders];
+      this.syncVPSPolling();
+      await this.refreshWalletAndStats();
+      if (result.payment_required) {
+        this.notify(
+          `VM "${result.vps.name}" (#${result.vps.vmid}) tersimpan sebagai belum dibayar. Selesaikan pembayaran untuk mulai provisioning.`,
+          'info'
+        );
+      } else {
+        this.notify(
+          `Order ${result.order.id} sukses! Perintah vps.create untuk VM #${result.vps.vmid} masuk stream ${result.stream}.`,
+          'success'
+        );
+      }
+      return { result };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat/provisioning VPS.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
+  async payVPS(
+    vpsId: string,
+    paymentMethod = 'wallet_balance'
+  ): Promise<{ result?: PurchaseVPSResult; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const result = await controlPlaneApi.payVPS(this.apiBaseUrl, this.token, vpsId, paymentMethod);
+      this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? result.vps : v));
+      await this.refreshVPS();
+      await this.refreshWalletAndStats();
+      this.notify(
+        `Pembayaran VM #${result.vps.vmid} berhasil! Perintah vps.create dikirim ke Redis Stream ${result.stream}.`,
+        'success'
+      );
+      return { result };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Pembayaran VPS gagal.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
+  async vpsAction(vpsId: string, action: VPSAction): Promise<void> {
+    if (!this.token) return;
+    try {
+      const updated = await controlPlaneApi.vpsAction(this.apiBaseUrl, this.token, vpsId, action);
+      this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? updated : v));
+      this.syncVPSPolling();
+      this.notify(`Perintah vps.${action} dikirim ke Redis Stream untuk VM #${updated.vmid}.`, 'info');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : `Gagal mengirim aksi ${action}.`, 'error');
+    }
+  }
+
+  async deleteVPS(vpsId: string): Promise<void> {
+    if (!this.token) return;
+    try {
+      const updated = await controlPlaneApi.deleteVPS(this.apiBaseUrl, this.token, vpsId);
+      this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? updated : v));
+      this.syncVPSPolling();
+      this.notify(`Perintah vps.delete dikirim ke Redis Stream untuk VM #${updated.vmid}.`, 'info');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghapus VPS.', 'error');
+    }
+  }
+
+  async createProjectAndDeploy(input: {
+    name: string;
+    repo_url: string;
+    branch: string;
+    framework: string;
+    env_vars: Record<string, string>;
+  }): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const project = await controlPlaneApi.createProject(this.apiBaseUrl, this.token, {
+        name: input.name.trim(),
+        repo_url: input.repo_url.trim(),
+        branch: input.branch.trim() || 'main',
+        framework: input.framework,
+        env_vars: input.env_vars
+      });
+      this.projects = [project, ...this.projects];
+
+      try {
+        const deployment = await controlPlaneApi.triggerDeployment(
+          this.apiBaseUrl,
+          this.token,
+          project.id,
+          { branch: project.branch }
+        );
+        this.upsertDeployment(project.id, deployment);
+        if (!isTerminalStatus(deployment.status)) {
+          this.scheduleProjectPoll(project.id);
+        }
+        this.notify(`Project "${project.name}" dibuat & deployment dimulai!`, 'success');
+        return { project, deployment };
+      } catch (depErr) {
+        const msg =
+          depErr instanceof Error ? depErr.message : 'Project terbuat, namun trigger deploy gagal.';
+        this.notify(`Project dibuat, tetapi deploy gagal: ${msg}`, 'error');
+        return { project, error: msg };
+      }
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal membuat project.' };
+    }
+  }
+
+  async triggerDeployment(
+    projectId: string,
+    opts?: { branch?: string; commit_hash?: string }
+  ): Promise<{ deployment?: Deployment; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const deployment = await controlPlaneApi.triggerDeployment(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        opts
+      );
+      this.upsertDeployment(projectId, deployment);
+      if (!isTerminalStatus(deployment.status)) {
+        this.scheduleProjectPoll(projectId);
+      }
+      // Pull after short delay to catch immediate dispatch fallback error if Data Plane is offline
+      if (typeof window !== 'undefined') {
+        window.setTimeout(() => {
+          void this.fetchProjectDeployments(projectId);
+        }, 700);
+      }
+      this.notify(`Deployment ${deployment.id} dikirim ke Control Plane.`, 'info');
+      return { deployment };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memicu deployment.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
+  async cancelDeployment(deploymentId: string, projectId: string): Promise<void> {
+    if (!this.token) return;
+    try {
+      const updated = await controlPlaneApi.cancelDeployment(
+        this.apiBaseUrl,
+        this.token,
+        deploymentId
+      );
+      this.upsertDeployment(projectId, updated);
+      this.notify('Deployment dibatalkan (CANCELED).', 'info');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal membatalkan deployment.', 'error');
+    }
+  }
+
+  async updateProjectConfig(
+    projectId: string,
+    patch: { name?: string; branch?: string; framework?: string; env_vars?: Record<string, string> }
+  ): Promise<boolean> {
+    if (!this.token) return false;
+    try {
+      const updated = await controlPlaneApi.updateProject(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        patch
+      );
+      this.projects = this.projects.map((p) => (p.id === projectId ? updated : p));
+      this.notify('Konfigurasi & Environment Variables tersimpan ke Control Plane.', 'success');
+      return true;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi.', 'error');
+      return false;
+    }
+  }
+
+  async deleteProject(projectId: string): Promise<boolean> {
+    if (!this.token) return false;
+    try {
+      this.stopProjectPoll(projectId);
+      await controlPlaneApi.deleteProject(this.apiBaseUrl, this.token, projectId);
+      const name = this.projects.find((p) => p.id === projectId)?.name ?? projectId;
+      this.projects = this.projects.filter((p) => p.id !== projectId);
+      const nextMap = { ...this.deploymentsByProject };
+      delete nextMap[projectId];
+      this.deploymentsByProject = nextMap;
+      this.notify(`Project "${name}" dihapus dari Control Plane.`, 'info');
+      return true;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghapus project.', 'error');
+      return false;
+    }
+  }
+
+  async createCheckout(plan: PlanType): Promise<{ checkout_url?: string; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const returnUrl = typeof window !== 'undefined' ? window.location.href : 'http://localhost:5173/#/dashboard';
+      const res = await controlPlaneApi.createCheckout(
+        this.apiBaseUrl,
+        this.token,
+        plan,
+        returnUrl
+      );
+      return { checkout_url: res.checkout_url };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal membuat sesi checkout.' };
+    }
+  }
+
+  async applyPlanDevWebhook(plan: PlanType): Promise<void> {
+    if (!this.user) return;
+    try {
+      await controlPlaneApi.simulateBillingWebhook(this.apiBaseUrl, this.user.id, plan);
+      await this.refreshBilling();
+      this.notify(`Paket diperbarui ke ${plan.toUpperCase()} via webhook Control Plane.`, 'success');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal memproses webhook billing.', 'error');
+    }
+  }
+
+  private upsertDeployment(projectId: string, dep: Deployment) {
+    const existing = this.deploymentsByProject[projectId] ?? [];
+    const filtered = existing.filter((d) => d.id !== dep.id);
+    const updated = [dep, ...filtered].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
-  }
-
-  private clearTimers(deploymentId: string) {
-    const timers = this.activeTimers.get(deploymentId);
-    if (timers) {
-      timers.forEach((id) => window.clearTimeout(id));
-      this.activeTimers.delete(deploymentId);
-    }
+    this.deploymentsByProject = {
+      ...this.deploymentsByProject,
+      [projectId]: updated
+    };
   }
 }
 
-export const starshipStore = new StarshipStore();
+export const sspanelStore = new SSPanelStore();
