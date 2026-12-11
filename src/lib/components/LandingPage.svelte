@@ -451,7 +451,7 @@
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Path &amp; Subdomain Routing Instan</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Setiap project mendapat URL siap buka (`/sites/{id}/` atau subdomain `*.starship.id`) lengkap dengan fallback SPA routing.
+                  Setiap project mendapat URL siap buka (<code>/sites/&lbrace;id&rbrace;/</code> atau subdomain <code>*.starship.id</code>) lengkap dengan fallback SPA routing.
                 </p>
               </div>
               <img src="/icon/icon4.png" alt="" width="128" height="128" loading="lazy" class="eco-img-static w-28 h-28 object-contain flex-shrink-0" />
