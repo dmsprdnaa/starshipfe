@@ -66,9 +66,8 @@
     commitToParent();
   }
 
-  function importBulkEnv() {
-    bulkError = '';
-    const lines = bulkText.split(/\r?\n/);
+  function applyDotEnvContent(raw: string): { importedCount: number; errorMsg: string } {
+    const lines = raw.split(/\r?\n/);
     const imported: EnvEntry[] = [];
     const invalidKeys: string[] = [];
 
@@ -90,12 +89,14 @@
         invalidKeys.push(k);
         continue;
       }
-      imported.push({ id: `env-${Date.now()}-${k}`, key: k, value: v });
+      imported.push({ id: `env-${Date.now()}-${k}-${Math.random().toString(36).slice(2, 6)}`, key: k, value: v });
     }
 
-    if (invalidKeys.length > 0) {
-      bulkError = `Key diabaikan karena tidak valid/reserved: ${invalidKeys.join(', ')}`;
-    }
+    const errorMsg =
+      invalidKeys.length > 0
+        ? `Key diabaikan karena tidak valid/reserved: ${invalidKeys.join(', ')}`
+        : '';
+
     if (imported.length > 0) {
       const merged = new Map<string, EnvEntry>();
       for (const existing of entries) {
@@ -106,11 +107,34 @@
       }
       entries = Array.from(merged.values());
       commitToParent();
-      if (!bulkError) {
-        bulkText = '';
-        showBulkPaste = false;
-      }
     }
+
+    return { importedCount: imported.length, errorMsg };
+  }
+
+  function importBulkEnv() {
+    const { importedCount, errorMsg } = applyDotEnvContent(bulkText);
+    bulkError = errorMsg || (importedCount === 0 ? 'Tidak ada pasangan KEY=VALUE yang valid ditemukan.' : '');
+    if (importedCount > 0 && !errorMsg) {
+      bulkText = '';
+      showBulkPaste = false;
+    }
+  }
+
+  async function handleEnvFileUpload(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const { importedCount, errorMsg } = applyDotEnvContent(text);
+    if (errorMsg) {
+      bulkError = errorMsg;
+      showBulkPaste = true;
+    } else if (importedCount === 0) {
+      bulkError = `File "${file.name}" tidak berisi pasangan KEY=VALUE yang valid.`;
+      showBulkPaste = true;
+    }
+    input.value = '';
   }
 </script>
 
@@ -122,7 +146,7 @@
         Hanya disuntikkan saat build. File <code class="font-mono">.env*</code> tidak pernah disalin ke situs publik.
       </p>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <button
         type="button"
         onclick={() => (showValues = !showValues)}
@@ -130,6 +154,11 @@
       >
         {showValues ? 'Sembunyikan Nilai' : 'Tampilkan Nilai'}
       </button>
+      <label class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-semibold text-neutral-dark cursor-pointer inline-flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[15px]" aria-hidden="true">upload_file</span>
+        <span>Upload .env</span>
+        <input type="file" accept=".env,text/plain,.txt" onchange={handleEnvFileUpload} class="sr-only" />
+      </label>
       <button
         type="button"
         onclick={() => (showBulkPaste = !showBulkPaste)}
