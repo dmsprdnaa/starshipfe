@@ -8,84 +8,317 @@ export type DeploymentStatus =
   | 'ERROR'
   | 'CANCELED';
 
-export type PlanType = 'hobby' | 'pro' | 'team';
+export type PlanType = 'hobby' | 'pemula' | 'menengah' | 'pro' | 'team';
 
 export type NodeStatus = 'ONLINE' | 'HEALTHY' | 'DEGRADED' | 'OFFLINE';
 
-export interface User {
+export type VPSStatus =
+  | 'pending_payment'
+  | 'pending'
+  | 'creating'
+  | 'running'
+  | 'stopping'
+  | 'stopped'
+  | 'rebooting'
+  | 'deleting'
+  | 'deleted'
+  | 'error';
+
+export type VPSAction = 'start' | 'stop' | 'reboot';
+
+export interface APIResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface HealthStatus {
+  status: string;
+  service: string;
+  redis?: string;
+  timestamp: string;
+}
+
+export interface VPSPlan {
   id: string;
   name: string;
+  description: string;
+  cores: number;
+  memory_mb: number;
+  disk_gb: number;
+  bandwidth_tb: number;
+  price_idr: number;
+  hourly_rate_idr?: number;
+  monthly_cap_idr?: number;
+  popular?: boolean;
+}
+
+export interface VPSTemplate {
+  id: string;
+  label: string;
+  template_id: number;
+}
+
+export interface VPSInstance {
+  id: string;
+  user_id: string;
+  vmid: number;
+  plan_id: string;
+  name: string;
+  template: string;
+  cores: number;
+  memory_mb: number;
+  disk_gb: number;
+  price_idr: number;
+  node: string;
+  ip_address?: string;
+  ssh_keys: string[];
+  cloud_init_user?: string;
+  ip_config?: string;
+  nameserver?: string;
+  payment_status: string;
+  status: VPSStatus;
+  active_job_id?: string;
+  active_step?: string;
+  last_action?: string;
+  attempt?: number;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VPSOrder {
+  id: string;
+  user_id: string;
+  vps_id: string;
+  plan_id: string;
+  amount_idr: number;
+  payment_method: string;
+  payment_status: string;
+  created_at: string;
+}
+
+export interface PurchaseVPSResult {
+  vps: VPSInstance;
+  order: VPSOrder;
+  job_id?: string;
+  stream?: string;
+  payment_required?: boolean;
+}
+
+export interface User {
+  id: string;
   email: string;
-  githubUsername?: string;
-  githubConnected: boolean;
-  avatarInitials: string;
+  name: string;
+  avatar_url: string;
+  github_connected: boolean;
+  google_connected?: boolean;
+  balance_idr: number;
+  default_ssh_key?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
 }
 
 export interface GitHubRepo {
   id: number;
   name: string;
-  fullName: string;
+  full_name: string;
   private: boolean;
-  htmlUrl: string;
+  html_url: string;
   description: string;
-  defaultBranch: string;
-  detectedFramework: Framework;
-  updatedAt: string;
+  default_branch: string;
+}
+
+export interface GitHubBranch {
+  name: string;
+  commit_sha: string;
 }
 
 export interface Project {
   id: string;
-  userId: string;
+  user_id: string;
   name: string;
-  slug: string;
-  repoUrl: string;
+  repo_url: string;
   branch: string;
-  framework: Framework;
-  envVars: Record<string, string>;
-  liveUrl: string;
-  isPrivateRepo?: boolean;
-  createdAt: string;
-  updatedAt: string;
+  framework: string;
+  source_type?: string;
+  artifact_name?: string;
+  env_vars: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectDomain {
+  id: string;
+  project_id: string;
+  user_id: string;
+  domain: string;
+  verification_token: string;
+  dns_target: string;
+  status: string; // pending_dns | active
+  ssl_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TerminalResult {
+  command: string;
+  output: string;
+  exit_code: number;
+  authorized: boolean;
+  plan: string;
+}
+
+export type DatabaseEngine = 'postgres' | 'mysql';
+
+export interface ManagedDatabase {
+  id: string;
+  user_id: string;
+  project_id?: string;
+  name: string;
+  engine: DatabaseEngine;
+  version: string;
+  host: string;
+  port: number;
+  db_name: string;
+  db_user: string;
+  db_password?: string;
+  connection_uri: string;
+  storage_gb: number;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DatabaseListResult {
+  databases: ManagedDatabase[];
+  quota_used: number;
+  quota_max: number;
+  plan: string;
+}
+
+export interface HostingPackage {
+  id: string;
+  name: string;
+  tagline: string;
+  category: string;
+  price_idr: number;
+  hourly_rate_idr: number;
+  monthly_cap_idr: number;
+  billing_cycle_hours: number;
+  ram_mb: number;
+  cores: number;
+  storage_gb: number;
+  max_databases: number;
+  terminal_access: boolean;
+  popular?: boolean;
+  billing_note?: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  user_id: string;
+  type: string;
+  amount_idr: number;
+  balance_after: number;
+  payment_method: string;
+  description: string;
+  status: string;
+  created_at: string;
+}
+
+export interface WalletOverview {
+  balance_idr: number;
+  transactions: WalletTransaction[];
+}
+
+export interface DashboardStats {
+  balance_idr: number;
+  active_plan: string;
+  database_limit: number;
+  projects_count: number;
+  deployments_count: number;
+  databases_count: number;
+  vps_count: number;
+  vps_running_count: number;
+  vps_unpaid_count: number;
 }
 
 export interface Deployment {
   id: string;
-  projectId: string;
-  nodeId: string;
-  buildId: string;
+  project_id: string;
+  node_id?: string;
+  build_id?: string;
+  commit_hash: string;
   branch: string;
-  commitHash: string;
-  commitMessage: string;
-  triggerSource: 'manual' | 'git_push' | 'initial';
   status: DeploymentStatus;
   url?: string;
-  buildLogs: string;
-  errorMessage?: string;
-  buildDurationSeconds: number;
-  createdAt: string;
-  updatedAt: string;
+  build_logs?: string;
+  error_message?: string;
+  build_duration_seconds?: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface WorkerNode {
-  nodeId: string;
+  node_id: string;
   role: string;
   status: NodeStatus;
-  isReady: boolean;
+  is_ready: boolean;
+  port: string;
   url: string;
-  cpuUsagePercent: number;
-  memoryFreeMb: number;
-  diskFreeMb: number;
-  activeDeployments: number;
-  activeSitesCount: number;
-  lastHeartbeat: string;
+  advertise_url?: string;
+  cpu_usage_percent: number;
+  memory_free_mb: number;
+  disk_free_mb: number;
+  active_deployments: number;
+  active_sites_count: number;
+  last_heartbeat: string;
+  registered_at: string;
+  updated_at: string;
 }
 
-export interface BillingState {
+export interface Subscription {
+  id: string;
+  user_id: string;
   plan: PlanType;
-  buildMinutesUsed: number;
-  buildMinutesLimit: number | null;
-  bandwidthGb: number;
-  bandwidthLimitGb: number;
+  status: string;
+  billing_mode?: string;
+  hourly_rate_idr?: number;
+  monthly_cap_idr?: number;
+  current_spend_idr?: number;
+  hours_billed?: number;
+  last_billed_at?: string;
+  current_period_end: string;
+  stripe_customer_id?: string;
+  stripe_subscription_id?: string;
+}
+
+export interface UsageStats {
+  user_id: string;
+  bandwidth_bytes: number;
+  build_minutes_used: number;
+  active_deployments: number;
+}
+
+export interface BillingOverview {
+  subscription: Subscription;
+  usage: UsageStats;
+  balance_idr?: number;
+}
+
+export interface TickUsageResult {
+  overview: BillingOverview;
+  hours_billed: number;
+  charged_idr: number;
+  cap_reached: boolean;
+  monthly_cap_idr: number;
+  current_spend_idr: number;
 }
 
 export const FRAMEWORK_META: Record<
@@ -96,7 +329,7 @@ export const FRAMEWORK_META: Record<
     label: 'Next.js',
     buildCommand: 'npm run build',
     outputDir: 'out/',
-    note: "Pastikan next.config.* menyertakan output: 'export' untuk static export."
+    note: "Menjalankan build Next.js; Data Plane juga mendukung export statis (output: 'export')."
   },
   vite: {
     label: 'Vite / React / Vue',
@@ -108,13 +341,13 @@ export const FRAMEWORK_META: Record<
     label: 'Svelte / SvelteKit',
     buildCommand: 'npm run build',
     outputDir: 'build/',
-    note: 'Mendukung hasil build SvelteKit static adapter atau Vite SPA.'
+    note: 'Mendukung hasil build SvelteKit atau Vite SPA.'
   },
   golang: {
-    label: 'Go + Static Web',
+    label: 'Go Backend / Web',
     buildCommand: 'go build ./...',
-    outputDir: 'dist/ / public/',
-    note: 'Memverifikasi kompilasi Go dan menyajikan aset web statis.'
+    outputDir: '.starship-bin / dist',
+    note: 'Mengompilasi project Go beserta aset web yang disertakan.'
   },
   static: {
     label: 'Static HTML / CSS / JS',
@@ -123,6 +356,72 @@ export const FRAMEWORK_META: Record<
     note: 'Tanpa step build — clone langsung dari Git dan sajikan seketika.'
   }
 };
+
+export function getFrameworkMeta(framework: string): {
+  label: string;
+  buildCommand: string;
+  outputDir: string;
+  note: string;
+} {
+  const raw = (framework || '').toLowerCase().trim();
+  if (!raw || raw === 'auto') {
+    return {
+      label: 'Auto-Detect (Data Plane)',
+      buildCommand: 'Deteksi otomatis (package.json / go.mod / static)',
+      outputDir: 'Otomatis oleh Data Plane',
+      note: 'Framework & package manager (npm / pnpm / yarn / go) dideteksi otomatis oleh Data Plane saat build.'
+    };
+  }
+  const key = raw as Framework;
+  if (key in FRAMEWORK_META) {
+    return FRAMEWORK_META[key];
+  }
+  return {
+    label: framework || 'Auto-Detect',
+    buildCommand: 'auto-detect',
+    outputDir: 'dist/ / build/ / out/',
+    note: 'Dideteksi oleh Data Plane saat build dijalankan.'
+  };
+}
+
+export function inferFrameworkFromRepo(repo: GitHubRepo): Framework {
+  const text = `${repo.name} ${repo.description}`.toLowerCase();
+  if (text.includes('next')) return 'nextjs';
+  if (text.includes('svelte')) return 'svelte';
+  if (text.includes('go') || text.includes('golang')) return 'golang';
+  if (text.includes('vite') || text.includes('react') || text.includes('vue')) return 'vite';
+  return 'static';
+}
+
+export function parseRepoOwnerAndName(input: string): { owner: string; repo: string } | null {
+  const cleaned = input
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/^git@github\.com:/i, '')
+    .replace(/\.git$/i, '');
+  const parts = cleaned.split('/').filter(Boolean);
+  if (parts.length < 2) return null;
+  return { owner: parts[0], repo: parts[1] };
+}
+
+export function slugifyName(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'sspanel-app'
+  );
+}
+
+export function getUserInitials(name?: string, email?: string): string {
+  const source = (name || email || 'SS').trim();
+  const parts = source.split(/[\s@._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase() || 'SS';
+}
 
 export const RESERVED_ENV_KEYS = new Set([
   'PATH',
@@ -154,6 +453,132 @@ export function validateEnvKey(key: string): string | null {
   return null;
 }
 
-export function isTerminalStatus(status: DeploymentStatus): boolean {
-  return status === 'READY' || status === 'ERROR' || status === 'CANCELED';
+export function isTerminalStatus(status: DeploymentStatus | string): boolean {
+  const norm = status.toUpperCase();
+  return norm === 'READY' || norm === 'ERROR' || norm === 'CANCELED';
 }
+
+export function isVPSTransitioning(status: VPSStatus | string): boolean {
+  return (
+    status === 'pending' ||
+    status === 'creating' ||
+    status === 'stopping' ||
+    status === 'rebooting' ||
+    status === 'deleting'
+  );
+}
+
+export function formatIDR(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0
+  }).format(amount);
+}
+
+export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
+  {
+    id: 'pemula',
+    name: 'Pemula / Pelajar / UMKM',
+    tagline: 'Pay-As-You-Go Rp 28/jam • Maks. Rp 20.000/bulan. Cocok untuk project belajar, landing page, dan UMKM.',
+    category: 'hosting',
+    price_idr: 20000,
+    hourly_rate_idr: 28,
+    monthly_cap_idr: 20000,
+    billing_cycle_hours: 720,
+    ram_mb: 1024,
+    cores: 1,
+    storage_gb: 5,
+    max_databases: 3,
+    terminal_access: true
+  },
+  {
+    id: 'menengah',
+    name: 'Menengah',
+    tagline: 'Pay-As-You-Go Rp 63/jam • Maks. Rp 45.000/bulan untuk aplikasi fullstack & microservice hingga 10 DB.',
+    category: 'hosting',
+    price_idr: 45000,
+    hourly_rate_idr: 63,
+    monthly_cap_idr: 45000,
+    billing_cycle_hours: 720,
+    ram_mb: 2048,
+    cores: 2,
+    storage_gb: 10,
+    max_databases: 10,
+    terminal_access: true,
+    popular: true
+  },
+  {
+    id: 'vps',
+    name: 'Cloud VPS',
+    tagline: 'Server KVM Proxmox terisolasi dengan akses root & konfigurasi cloud-init.',
+    category: 'vps',
+    price_idr: 120000,
+    hourly_rate_idr: 167,
+    monthly_cap_idr: 120000,
+    billing_cycle_hours: 720,
+    ram_mb: 4096,
+    cores: 4,
+    storage_gb: 40,
+    max_databases: 0,
+    terminal_access: true,
+    billing_note: 'Pay-As-You-Go Rp 167/jam • Maks. Rp 120.000/bln (bayar setelah tambah VM/VPS)'
+  }
+];
+
+export const DEFAULT_VPS_PLANS: VPSPlan[] = [
+  {
+    id: 'vps_nano',
+    name: 'VPS Nano',
+    description: 'Ringan untuk bot, staging API, tunnel, dan database dev.',
+    cores: 1,
+    memory_mb: 1024,
+    disk_gb: 20,
+    bandwidth_tb: 1,
+    price_idr: 55000,
+    hourly_rate_idr: 77,
+    monthly_cap_idr: 55000
+  },
+  {
+    id: 'vps_120',
+    name: 'VPS Standard (4C / 4GB)',
+    description: 'Pay-As-You-Go Rp 167/jam (maks. Rp 120rb/bln), akses root SSH penuh — bayar setelah tambah VM.',
+    cores: 4,
+    memory_mb: 4096,
+    disk_gb: 40,
+    bandwidth_tb: 4,
+    price_idr: 120000,
+    hourly_rate_idr: 167,
+    monthly_cap_idr: 120000,
+    popular: true
+  },
+  {
+    id: 'vps_starter',
+    name: 'VPS Starter',
+    description: 'Ideal untuk production backend Node/Go + PostgreSQL atau Redis.',
+    cores: 2,
+    memory_mb: 2048,
+    disk_gb: 40,
+    bandwidth_tb: 2,
+    price_idr: 99000,
+    hourly_rate_idr: 138,
+    monthly_cap_idr: 99000
+  },
+  {
+    id: 'vps_pro',
+    name: 'VPS Pro',
+    description: 'High-memory KVM node untuk workload produksi dengan trafik tinggi.',
+    cores: 6,
+    memory_mb: 8192,
+    disk_gb: 160,
+    bandwidth_tb: 8,
+    price_idr: 349000,
+    hourly_rate_idr: 485,
+    monthly_cap_idr: 349000
+  }
+];
+
+export const DEFAULT_VPS_TEMPLATES: VPSTemplate[] = [
+  { id: 'debian-13', label: 'Debian 13 (Trixie Cloud-Init)', template_id: 9000 },
+  { id: 'ubuntu-24.04', label: 'Ubuntu 24.04 LTS (Noble Cloud-Init)', template_id: 9001 }
+];
