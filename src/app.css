@@ -1,53 +1,93 @@
 @layer base {
-  html, body {
+  html,
+  body {
     margin: 0;
     padding: 0;
   }
+
   body {
     overscroll-behavior: none;
+    caret-color: #FF0800;
+  }
+
+  a {
+    text-underline-offset: 3px;
   }
 }
+
+/* Palette-matched scrollbars (visible and accessible) */
 ::-webkit-scrollbar {
-  display: none;
+  width: 8px;
+  height: 8px;
 }
 
-/* ===== Screenshot Matched Ecosystem Cards ===== */
+::-webkit-scrollbar-track {
+  background: #F8FAFC;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+.terminal-scroll::-webkit-scrollbar-track {
+  background: #0A0F1D;
+}
+
+.terminal-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+.terminal-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== Ecosystem Cards ===== */
 .eco-card-v2 {
   position: relative;
-  border-radius: 1.75rem;
-  background-color: #ffffff;
-  border: 1px solid rgba(229, 231, 235, 0.85);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+  border-radius: 1.5rem;
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 4px 20px -2px rgba(10, 15, 29, 0.04);
   overflow: hidden;
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
-              box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
-              border-color 0.4s ease;
+  transition:
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.28s ease;
 }
 
-/* Card hover: lift up slightly + subtle warm glow border and shadow */
 .eco-card-v2:hover {
-  transform: translateY(-4px);
-  border-color: rgba(251, 146, 60, 0.4);
-  box-shadow: 0 24px 48px -12px rgba(249, 115, 22, 0.14), 
-              0 8px 16px -6px rgba(0, 0, 0, 0.04);
+  transform: translateY(-3px);
+  border-color: rgba(252, 102, 0, 0.45);
+  box-shadow:
+    0 20px 40px -12px rgba(252, 102, 0, 0.14),
+    0 6px 14px -4px rgba(10, 15, 29, 0.05);
 }
 
-/* Smooth warm peach/orange gradient from bottom-right like user screenshot */
 .eco-card-gradient {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 88% 85%, 
-    rgba(254, 215, 170, 0.75) 0%, 
-    rgba(255, 237, 213, 0.45) 32%, 
-    rgba(255, 247, 237, 0.20) 55%, 
-    transparent 75%
+  background: radial-gradient(
+    circle at 88% 85%,
+    rgba(254, 215, 170, 0.65) 0%,
+    rgba(255, 237, 213, 0.38) 34%,
+    rgba(255, 247, 237, 0.14) 58%,
+    transparent 76%
   );
   opacity: 0;
-  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
   z-index: 1;
 }
@@ -56,60 +96,51 @@
   opacity: 1;
 }
 
-/* Static clean image - no float, no tilt, gentle scale on card hover */
 .eco-img-static {
   position: relative;
   z-index: 2;
-  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.07));
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), filter 0.4s ease;
+  filter: drop-shadow(0 12px 20px rgba(10, 15, 29, 0.08));
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
 }
 
 .eco-card-v2:hover .eco-img-static {
   transform: scale(1.03);
-  filter: drop-shadow(0 20px 36px rgba(234, 88, 12, 0.18));
 }
 
-/* ===== Ultra-Smooth Floating Navbar Animation ===== */
+/* ===== Floating Navbar & Smooth Reveals ===== */
 .floating-nav-enter {
-  transition: transform 1.0s cubic-bezier(0.16, 1, 0.3, 1),
-              opacity 0.25s ease-out;
+  transition:
+    transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.22s ease-out;
   will-change: transform, opacity;
 }
 
-/* ===== Premium Seamless Page Transitions ===== */
-@keyframes pageFadeInScale {
-  0% {
+@keyframes panelEnter {
+  from {
     opacity: 0;
-    transform: scale(0.985) translateY(12px);
-    filter: blur(4px);
+    transform: translateY(6px);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: none;
-    filter: none;
+    transform: translateY(0);
   }
 }
 
-@keyframes pageFadeOutScale {
-  0% {
-    opacity: 1;
-    transform: none;
-    filter: none;
+.panel-enter {
+  animation: panelEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
   }
-  100% {
-    opacity: 0;
-    transform: scale(0.985) translateY(-8px);
-    filter: blur(3px);
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
-
-.page-enter-active {
-  animation: pageFadeInScale 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.page-exit-active {
-  animation: pageFadeOutScale 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  pointer-events: none;
-}
-
