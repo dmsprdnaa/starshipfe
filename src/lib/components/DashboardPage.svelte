@@ -1,19 +1,69 @@
 <script lang="ts">
-  import { starshipStore } from '../store.svelte';
-  import { FRAMEWORK_META, type Framework, type Project } from '../types';
+  import { sspanelStore } from '../store.svelte';
+  import {
+    formatIDR,
+    FRAMEWORK_META,
+    getFrameworkMeta,
+    getUserInitials,
+    slugifyName,
+    type Deployment,
+    type Framework,
+    type PlanType,
+    type Project
+  } from '../types';
+  import DatabasesView from './DatabasesView.svelte';
   import LivePreviewModal from './LivePreviewModal.svelte';
   import NewProjectView from './NewProjectView.svelte';
+  import ProfileView from './ProfileView.svelte';
   import ProjectDetailView from './ProjectDetailView.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import VPSManagerView from './VPSManagerView.svelte';
 
-  let { onNavigate }: { onNavigate: (page: 'landing' | 'login' | 'dashboard') => void } = $props();
+  type NavTab =
+    | 'overview'
+    | 'projects'
+    | 'databases'
+    | 'vps'
+    | 'billing'
+    | 'profile'
+    | 'deployments'
+    | 'nodes'
+    | 'docs';
 
-  type NavTab = 'projects' | 'deployments' | 'nodes' | 'billing' | 'docs';
-  let activeTab = $state<NavTab>('projects');
+  let {
+    initialTab = 'overview',
+    onNavigate
+  }: {
+    initialTab?: NavTab;
+    onNavigate: (
+      page: 'landing' | 'login' | 'dashboard',
+      tab?: 'overview' | 'projects' | 'databases' | 'vps' | 'billing' | 'profile'
+    ) => void;
+  } = $props();
+
+  const frameworkKeys = Object.keys(FRAMEWORK_META) as Framework[];
+  const planKeys: PlanType[] = ['pemula', 'menengah', 'hobby', 'pro', 'team'];
+
+  let activeTab = $state<NavTab>('overview');
+  let syncedInitialTab = $state<NavTab | null>(null);
+  $effect(() => {
+    if (initialTab !== syncedInitialTab) {
+      syncedInitialTab = initialTab;
+      activeTab = initialTab;
+    }
+  });
   let isCreatingProject = $state(false);
   let selectedProjectId = $state<string | null>(null);
   let selectedDeploymentId = $state<string | null>(null);
-  let previewProject = $state<Project | null>(null);
+  let previewTarget = $state<{ project: Project; deployment?: Deployment } | null>(null);
+  let checkoutUrl = $state('');
+
+  // Top up & package state
+  let topupAmount = $state<number>(50000);
+  let topupMethod = $state<string>('qris');
+  let isToppingUp = $state(false);
+  let subscribingPlanId = $state<string | null>(null);
+  let isTickingUsage = $state(false);
 
   let sidebarCollapsed = $state(false);
   let isMobileSidebarOpen = $state(false);
@@ -21,26 +71,33 @@
 
   // Filters on Projects view
   let projectQuery = $state('');
-  let frameworkFilter = $state<'all' | Framework>('all');
+  let frameworkFilter = $state<'all' | string>('all');
 
   let selectedProject = $derived(
-    starshipStore.projects.find((p) => p.id === selectedProjectId) ?? null
+    sspanelStore.projects.find((p) => p.id === selectedProjectId) ?? null
   );
 
   let filteredProjects = $derived(
-    starshipStore.projects.filter((p) => {
+    sspanelStore.projects.filter((p) => {
       const matchesQuery =
         p.name.toLowerCase().includes(projectQuery.toLowerCase()) ||
-        p.repoUrl.toLowerCase().includes(projectQuery.toLowerCase());
-      const matchesFramework = frameworkFilter === 'all' || p.framework === frameworkFilter;
+        p.repo_url.toLowerCase().includes(projectQuery.toLowerCase());
+      const matchesFramework = frameworkFilter === 'all' || p.framework.toLowerCase() === frameworkFilter;
       return matchesQuery && matchesFramework;
     })
   );
 
+  let currentPlan = $derived<PlanType>(sspanelStore.billing?.subscription?.plan ?? 'pemula');
+  let minutesLimit = $derived<number | null>(currentPlan === 'hobby' ? 100 : null);
+  let minutesUsed = $derived(sspanelStore.billing?.usage?.build_minutes_used ?? 0);
+  let bandwidthGb = $derived(
+    Number(((sspanelStore.billing?.usage?.bandwidth_bytes ?? 0) / (1024 * 1024 * 1024)).toFixed(2))
+  );
+  let bandwidthLimitGb = $derived(
+    currentPlan === 'pemula' ? 50 : currentPlan === 'menengah' ? 200 : currentPlan === 'hobby' ? 50 : 500
+  );
   let quotaPct = $derived(
-    starshipStore.billing.buildMinutesLimit
-      ? Math.min(100, Math.round((starshipStore.billing.buildMinutesUsed / starshipStore.billing.buildMinutesLimit) * 100))
-      : 0
+    minutesLimit ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0
   );
 
   function switchTab(tab: NavTab) {
@@ -50,6 +107,11 @@
     selectedDeploymentId = null;
     isMobileSidebarOpen = false;
     isUserMenuOpen = false;
+    if (tab === 'overview') void sspanelStore.refreshWalletAndStats();
+    if (tab === 'databases') void sspanelStore.refreshDatabases();
+    if (tab === 'nodes') void sspanelStore.refreshNodes();
+    if (tab === 'billing') void Promise.allSettled([sspanelStore.refreshWalletAndStats(), sspanelStore.refreshPackages()]);
+    if (tab === 'vps') void sspanelStore.refreshVPS();
   }
 
   function openProject(projectId: string, deploymentId: string | null = null) {
@@ -69,8 +131,47 @@
 
   function handleLogout() {
     isUserMenuOpen = false;
-    starshipStore.signOut();
+    sspanelStore.signOut();
     onNavigate('landing');
+  }
+
+  async function handleTopUp(e?: SubmitEvent) {
+    if (e) e.preventDefault();
+    if (isToppingUp) return;
+    isToppingUp = true;
+    await sspanelStore.topUpWallet(Number(topupAmount), topupMethod);
+    isToppingUp = false;
+  }
+
+  async function handleSubscribePackage(planId: string) {
+    if (planId === 'vps') {
+      switchTab('vps');
+      return;
+    }
+    if (subscribingPlanId) return;
+    subscribingPlanId = planId;
+    await sspanelStore.subscribePackage(planId as PlanType, 'payg');
+    subscribingPlanId = null;
+  }
+
+  async function handleSimulatePaygHours(hours: number) {
+    if (isTickingUsage) return;
+    isTickingUsage = true;
+    await sspanelStore.tickBillingUsage(hours);
+    isTickingUsage = false;
+  }
+
+  async function handleCheckout(plan: PlanType) {
+    checkoutUrl = '';
+    const res = await sspanelStore.createCheckout(plan);
+    if (res.error) {
+      sspanelStore.notify(res.error, 'error');
+      return;
+    }
+    if (res.checkout_url) {
+      checkoutUrl = res.checkout_url;
+      sspanelStore.notify('Checkout URL diterima dari Control Plane!', 'success');
+    }
   }
 
   function formatRelative(iso: string): string {
@@ -95,21 +196,20 @@
     ></button>
   {/if}
 
-  <!-- Sidebar (expanded by default on desktop, explicit toggle button) -->
+  <!-- Sidebar -->
   <aside
     class="bg-white border-r border-neutral-border flex flex-col justify-between fixed inset-y-0 left-0 z-40 transition-all duration-200 {isMobileSidebarOpen
       ? 'translate-x-0 w-64 shadow-2xl'
       : '-translate-x-full lg:translate-x-0'} {sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-64'}"
   >
     <div class="p-4 flex-1 overflow-y-auto space-y-6">
-      <!-- Brand + Explicit Collapse Toggle -->
       <div class="flex items-center {sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2">
         <button
           type="button"
           onclick={() => onNavigate('landing')}
           class="flex items-center gap-2.5 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
-          title="Kembali ke Beranda STARSHIP"
-          aria-label="Kembali ke Beranda STARSHIP"
+          title="Kembali ke Beranda SSPanel"
+          aria-label="Kembali ke Beranda SSPanel"
         >
           <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-red to-brand-orange flex items-center justify-center shadow-sm flex-shrink-0">
             <svg class="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -118,7 +218,7 @@
           </div>
           {#if !sidebarCollapsed}
             <span class="font-extrabold text-lg tracking-tight text-neutral-dark">
-              STARSHIP<span class="text-brand-red">.</span>
+              SSPanel<span class="text-brand-red">.</span>
             </span>
           {/if}
         </button>
@@ -146,15 +246,49 @@
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
           </button>
         </div>
+      {:else}
+        <!-- Control Plane Live Status Pill -->
+        <div class="px-3 py-2.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-dark">
+              <span
+                class="w-2 h-2 rounded-full {sspanelStore.healthState === 'online'
+                  ? 'bg-emerald-500'
+                  : sspanelStore.healthState === 'checking'
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-brand-red'}"
+                aria-hidden="true"
+              ></span>
+              <span>Control Plane</span>
+            </div>
+            <p class="font-mono text-[10px] text-neutral-secondary truncate mt-0.5">
+              {sspanelStore.apiBaseUrl}{sspanelStore.healthInfo?.redis ? ` • redis:${sspanelStore.healthInfo.redis}` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick={() => sspanelStore.refreshDashboard()}
+            disabled={sspanelStore.isLoadingDashboard}
+            aria-label="Sinkronkan dengan Control Plane"
+            title="Sinkronkan semua data"
+            class="p-1.5 rounded-lg hover:bg-white text-neutral-secondary hover:text-brand-red cursor-pointer disabled:opacity-50"
+          >
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync</span>
+          </button>
+        </div>
       {/if}
 
       <nav class="space-y-1.5" aria-label="Menu Dashboard">
         {#each [
-          { id: 'projects', label: 'Projects', icon: 'folder_copy', badge: starshipStore.projects.length },
-          { id: 'deployments', label: 'Deployments', icon: 'rocket_launch', badge: starshipStore.deployments.length },
-          { id: 'nodes', label: 'Worker Nodes', icon: 'dns', badge: starshipStore.nodes.filter((n) => n.isReady).length },
-          { id: 'billing', label: 'Billing & Quota', icon: 'credit_card' },
-          { id: 'docs', label: 'Panduan Deploy', icon: 'menu_book' }
+          { id: 'overview', label: 'Dashboard', icon: 'space_dashboard' },
+          { id: 'projects', label: 'Projects', icon: 'folder_copy', badge: sspanelStore.projects.length },
+          { id: 'databases', label: 'Databases', icon: 'database', badge: sspanelStore.databases.length },
+          { id: 'vps', label: 'Cloud VPS', icon: 'dns', badge: sspanelStore.vpsInstances.length },
+          { id: 'billing', label: 'Saldo & Paket', icon: 'account_balance_wallet' },
+          { id: 'profile', label: 'Profil & SSH', icon: 'person' },
+          { id: 'deployments', label: 'Deployments', icon: 'rocket_launch', badge: sspanelStore.allDeployments.length },
+          { id: 'nodes', label: 'Worker Nodes', icon: 'hub', badge: sspanelStore.nodes.filter((n) => n.is_ready).length },
+          { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
         ] as item (item.id)}
           <button
             type="button"
@@ -184,13 +318,22 @@
       </nav>
     </div>
 
-    <!-- User Account Footer (click-driven, accessible) -->
+    <!-- User Account Footer -->
     <div class="p-3 border-t border-neutral-border relative">
       {#if isUserMenuOpen}
         <div
           role="menu"
           class="absolute bottom-full left-3 right-3 mb-2 bg-white rounded-2xl border border-neutral-border shadow-xl p-2 z-50 panel-enter"
         >
+          <button
+            type="button"
+            role="menuitem"
+            onclick={() => switchTab('profile')}
+            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-dark hover:bg-neutral-subtle cursor-pointer text-left"
+          >
+            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">person</span>
+            <span>Pengaturan Profil</span>
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -204,13 +347,13 @@
             type="button"
             role="menuitem"
             onclick={() => {
-              starshipStore.resetDemoData();
+              void sspanelStore.refreshDashboard();
               isUserMenuOpen = false;
             }}
             class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-dark hover:bg-neutral-subtle cursor-pointer text-left"
           >
-            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">refresh</span>
-            <span>Reset Data Demo</span>
+            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">sync</span>
+            <span>Refresh Data API</span>
           </button>
           <div class="my-1 border-t border-neutral-border"></div>
           <button
@@ -237,14 +380,12 @@
       >
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-full bg-neutral-dark text-white flex items-center justify-center text-xs font-bold flex-shrink-0">
-            {starshipStore.user?.avatarInitials ?? 'DP'}
+            {getUserInitials(sspanelStore.user?.name, sspanelStore.user?.email)}
           </div>
           {#if !sidebarCollapsed}
             <div class="text-left min-w-0">
-              <p class="text-xs font-bold text-neutral-dark truncate">{starshipStore.user?.name}</p>
-              <p class="text-[11px] text-neutral-secondary truncate">
-                {starshipStore.user?.githubConnected ? `@${starshipStore.user.githubUsername}` : starshipStore.user?.email}
-              </p>
+              <p class="text-xs font-bold text-neutral-dark truncate">{sspanelStore.user?.name ?? 'User'}</p>
+              <p class="text-[11px] text-neutral-secondary truncate">{sspanelStore.user?.email ?? ''}</p>
             </div>
           {/if}
         </div>
@@ -269,7 +410,7 @@
       >
         <span class="material-symbols-outlined text-[24px]" aria-hidden="true">menu</span>
       </button>
-      <span class="font-extrabold text-base text-neutral-dark">STARSHIP<span class="text-brand-red">.</span></span>
+      <span class="font-extrabold text-base text-neutral-dark">SSPanel<span class="text-brand-red">.</span></span>
       <button
         type="button"
         onclick={() => {
@@ -284,11 +425,153 @@
     </header>
 
     <main class="flex-1 p-5 sm:p-8 lg:p-10 max-w-6xl w-full mx-auto">
-      {#if activeTab === 'projects'}
+      {#if activeTab === 'overview'}
+        {@const projectsCount = sspanelStore.dashboardStats?.projects_count ?? sspanelStore.projects.length}
+        {@const deploymentsCount = sspanelStore.dashboardStats?.deployments_count ?? sspanelStore.allDeployments.length}
+        {@const dbCount = sspanelStore.dashboardStats?.databases_count ?? sspanelStore.databases.length}
+        {@const vpsCount = sspanelStore.dashboardStats?.vps_count ?? sspanelStore.vpsInstances.length}
+        {@const unpaidVPSCount = sspanelStore.dashboardStats?.vps_unpaid_count ?? sspanelStore.vpsInstances.filter((v) => v.status === 'pending_payment').length}
+        <div class="space-y-8 panel-enter">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
+                Ringkasan SSPanel
+              </h1>
+              <p class="text-sm text-neutral-secondary mt-1">
+                Selamat datang kembali, <strong class="text-neutral-dark">{sspanelStore.user?.name ?? 'User'}</strong>. Pantau statistik resource dan sisa saldo aktifmu.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onclick={() => switchTab('billing')}
+                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">add_card</span>
+                <span>Top Up Saldo</span>
+              </button>
+              <button
+                type="button"
+                onclick={() => {
+                  activeTab = 'projects';
+                  isCreatingProject = true;
+                }}
+                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold shadow-sm cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">rocket_launch</span>
+                <span>Deploy Project</span>
+              </button>
+            </div>
+          </div>
+
+          {#if unpaidVPSCount > 0}
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="text-xs text-amber-950">
+                <strong>{unpaidVPSCount} instance Cloud VPS</strong> berstatus menunggu pembayaran setelah tambah VM. Selesaikan tagihan agar provisioning berjalan.
+              </div>
+              <button
+                type="button"
+                onclick={() => switchTab('vps')}
+                class="px-4 py-2 rounded-xl bg-brand-red text-white text-xs font-bold cursor-pointer"
+              >
+                Bayar Tagihan VPS →
+              </button>
+            </div>
+          {/if}
+
+          <!-- Balance & Statistics Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div class="rounded-3xl bg-neutral-dark text-white p-6 shadow-card flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-300">Sisa Saldo Wallet</span>
+                <span class="material-symbols-outlined text-[20px] text-brand-orange" aria-hidden="true">account_balance_wallet</span>
+              </div>
+              <div>
+                <div class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums">
+                  {formatIDR(sspanelStore.walletBalance)}
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1">
+                  Paket aktif: <strong class="text-white uppercase">{currentPlan}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-3xl bg-white border border-neutral-border p-6 shadow-subtle flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-neutral-secondary">Projects &amp; Deploys</span>
+                <span class="material-symbols-outlined text-[20px] text-brand-red" aria-hidden="true">folder_copy</span>
+              </div>
+              <div>
+                <div class="text-3xl font-extrabold font-mono tabular-nums text-neutral-dark">{projectsCount}</div>
+                <p class="text-xs text-neutral-secondary mt-1">{deploymentsCount} total deployment tercatat</p>
+              </div>
+            </div>
+
+            <div class="rounded-3xl bg-white border border-neutral-border p-6 shadow-subtle flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-neutral-secondary">Managed Databases</span>
+                <span class="material-symbols-outlined text-[20px] text-emerald-600" aria-hidden="true">database</span>
+              </div>
+              <div>
+                <div class="text-3xl font-extrabold font-mono tabular-nums text-neutral-dark">
+                  {dbCount} <span class="text-base font-normal text-neutral-secondary">/ {sspanelStore.databaseQuotaMax}</span>
+                </div>
+                <p class="text-xs text-neutral-secondary mt-1">PostgreSQL &amp; MySQL aktif</p>
+              </div>
+            </div>
+
+            <div class="rounded-3xl bg-white border border-neutral-border p-6 shadow-subtle flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-neutral-secondary">Cloud VPS (KVM)</span>
+                <span class="material-symbols-outlined text-[20px] text-neutral-dark" aria-hidden="true">dns</span>
+              </div>
+              <div>
+                <div class="text-3xl font-extrabold font-mono tabular-nums text-neutral-dark">{vpsCount}</div>
+                <p class="text-xs text-neutral-secondary mt-1">
+                  {sspanelStore.dashboardStats?.vps_running_count ?? sspanelStore.vpsInstances.filter((v) => v.status === 'running').length} running instance
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Shortcuts -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <button
+              type="button"
+              onclick={() => {
+                activeTab = 'projects';
+                isCreatingProject = true;
+              }}
+              class="text-left p-6 rounded-3xl bg-white border border-neutral-border hover:border-brand-red transition-colors shadow-subtle space-y-2 cursor-pointer"
+            >
+              <div class="text-sm font-extrabold text-neutral-dark">Deploy Repo atau Upload File →</div>
+              <p class="text-xs text-neutral-secondary">Hubungkan GitHub, unggah file archive, atur .env &amp; custom domain.</p>
+            </button>
+
+            <button
+              type="button"
+              onclick={() => switchTab('databases')}
+              class="text-left p-6 rounded-3xl bg-white border border-neutral-border hover:border-brand-red transition-colors shadow-subtle space-y-2 cursor-pointer"
+            >
+              <div class="text-sm font-extrabold text-neutral-dark">Kelola PostgreSQL &amp; MySQL →</div>
+              <p class="text-xs text-neutral-secondary">Buat database baru dan injeksikan DATABASE_URL langsung ke project.</p>
+            </button>
+
+            <button
+              type="button"
+              onclick={() => switchTab('vps')}
+              class="text-left p-6 rounded-3xl bg-white border border-neutral-border hover:border-brand-red transition-colors shadow-subtle space-y-2 cursor-pointer"
+            >
+              <div class="text-sm font-extrabold text-neutral-dark">Tambah VM / Cloud VPS →</div>
+              <p class="text-xs text-neutral-secondary">Pilih spesifikasi, Debian 13 / Ubuntu 24.04, cloud-init &amp; bayar belakangan.</p>
+            </button>
+          </div>
+        </div>
+      {:else if activeTab === 'projects'}
         {#if isCreatingProject}
           <NewProjectView
             onCancel={() => (isCreatingProject = false)}
-            onDeployed={(prjId, dplId) => openProject(prjId, dplId)}
+            onDeployed={(prjId, dplId) => openProject(prjId, dplId ?? null)}
           />
         {:else if selectedProject}
           <ProjectDetailView
@@ -298,7 +581,7 @@
               selectedProjectId = null;
               selectedDeploymentId = null;
             }}
-            onPreviewSite={(prj) => (previewProject = prj)}
+            onPreviewSite={(prj, dep) => (previewTarget = { project: prj, deployment: dep })}
           />
         {:else}
           <!-- Projects Overview -->
@@ -307,7 +590,7 @@
               <div>
                 <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Projects</h1>
                 <p class="text-sm text-neutral-secondary mt-1">
-                  Kelola aplikasi web, pantau status deployment, dan atur environment variables.
+                  Data live dari <code class="font-mono">/api/v1/projects</code> pada Control Plane.
                 </p>
               </div>
               <button
@@ -340,25 +623,29 @@
                   class="w-full sm:w-48 px-4 py-2.5 rounded-2xl bg-white border border-neutral-border text-sm font-semibold text-neutral-dark focus:border-brand-red focus:ring-2 focus:ring-brand-red/15"
                 >
                   <option value="all">Semua Framework</option>
-                  {#each (Object.keys(FRAMEWORK_META) as Framework[]) as fw (fw)}
+                  {#each frameworkKeys as fw (fw)}
                     <option value={fw}>{FRAMEWORK_META[fw].label}</option>
                   {/each}
                 </select>
               </div>
             </div>
 
-            {#if filteredProjects.length === 0}
+            {#if sspanelStore.isLoadingDashboard && filteredProjects.length === 0}
+              <div class="bg-white rounded-3xl border border-neutral-border p-10 text-center text-sm text-neutral-secondary">
+                Memuat daftar project dari Control Plane...
+              </div>
+            {:else if filteredProjects.length === 0}
               <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-4">
                 <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
                   <span class="material-symbols-outlined text-[24px]" aria-hidden="true">rocket_launch</span>
                 </div>
                 <div class="max-w-md mx-auto">
                   <h2 class="text-lg font-extrabold text-neutral-dark">
-                    {starshipStore.projects.length === 0 ? 'Belum ada project terpasang' : 'Tidak ada project yang cocok'}
+                    {sspanelStore.projects.length === 0 ? 'Belum ada project di Control Plane' : 'Tidak ada project yang cocok'}
                   </h2>
                   <p class="text-sm text-neutral-secondary mt-1">
-                    {starshipStore.projects.length === 0
-                      ? 'Hubungkan repository GitHub pertamamu untuk men-deploy website dalam hitungan detik.'
+                    {sspanelStore.projects.length === 0
+                      ? 'Buat project pertama dengan mengimpor repo dari GitHub integration endpoint atau menempel URL Git.'
                       : 'Coba ubah kata kunci pencarian atau pilih "Semua Framework".'}
                   </p>
                 </div>
@@ -370,21 +657,14 @@
                   >
                     + Import Repository
                   </button>
-                  {#if starshipStore.projects.length === 0}
-                    <button
-                      type="button"
-                      onclick={() => starshipStore.resetDemoData()}
-                      class="px-5 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
-                    >
-                      Muat Data Demo
-                    </button>
-                  {/if}
                 </div>
               </div>
             {:else}
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {#each filteredProjects as prj (prj.id)}
-                  {@const latest = starshipStore.latestDeploymentFor(prj.id)}
+                  {@const latest = sspanelStore.latestDeploymentFor(prj.id)}
+                  {@const meta = getFrameworkMeta(prj.framework)}
+                  {@const displayUrl = latest?.url || `https://${slugifyName(prj.name)}.sspanel.local`}
                   <article class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle hover:shadow-card transition-shadow flex flex-col justify-between gap-5">
                     <div class="space-y-3">
                       <div class="flex items-start justify-between gap-2">
@@ -396,7 +676,7 @@
                           >
                             {prj.name}
                           </button>
-                          <p class="text-xs font-mono text-neutral-secondary truncate mt-0.5">{prj.repoUrl.replace('https://', '')}</p>
+                          <p class="text-xs font-mono text-neutral-secondary truncate mt-0.5">{prj.repo_url.replace('https://', '')}</p>
                         </div>
                         {#if latest}
                           <StatusBadge status={latest.status} />
@@ -406,14 +686,14 @@
                       <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-neutral-subtle border border-neutral-border">
                         <button
                           type="button"
-                          onclick={() => (previewProject = prj)}
+                          onclick={() => (previewTarget = { project: prj, deployment: latest })}
                           class="font-mono text-xs font-semibold text-neutral-dark hover:text-brand-red truncate text-left cursor-pointer"
                         >
-                          {prj.liveUrl.replace('https://', '')}
+                          {displayUrl.replace(/^https?:\/\//, '')}
                         </button>
                         <button
                           type="button"
-                          onclick={() => (previewProject = prj)}
+                          onclick={() => (previewTarget = { project: prj, deployment: latest })}
                           aria-label={`Preview situs ${prj.name}`}
                           class="text-neutral-secondary hover:text-brand-red flex-shrink-0 cursor-pointer"
                         >
@@ -421,24 +701,21 @@
                         </button>
                       </div>
 
-                      {#if latest}
-                        <p class="text-xs text-neutral-secondary truncate">
-                          <span class="font-mono text-neutral-dark">{latest.commitHash}</span> — {latest.commitMessage}
-                        </p>
-                      {/if}
+                      <p class="text-xs text-neutral-secondary truncate font-mono">
+                        branch {prj.branch || 'main'} • {Object.keys(prj.env_vars ?? {}).length} env var
+                      </p>
                     </div>
 
                     <div class="pt-4 border-t border-neutral-border flex items-center justify-between gap-2 text-xs">
                       <span class="font-semibold text-neutral-secondary">
-                        {FRAMEWORK_META[prj.framework].label} • {formatRelative(prj.updatedAt)}
+                        {meta.label} • {formatRelative(prj.updated_at)}
                       </span>
                       <div class="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onclick={() => {
-                            const res = starshipStore.triggerDeployment(prj.id, { triggerSource: 'manual' });
-                            if (res.error) starshipStore.notify(res.error, 'error');
-                            else if (res.deployment) openProject(prj.id, res.deployment.id);
+                          onclick={async () => {
+                            const res = await sspanelStore.triggerDeployment(prj.id, { branch: prj.branch });
+                            if (res.deployment) openProject(prj.id, res.deployment.id);
                           }}
                           class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle font-bold text-neutral-dark cursor-pointer"
                         >
@@ -459,155 +736,417 @@
             {/if}
           </div>
         {/if}
+      {:else if activeTab === 'databases'}
+        <DatabasesView />
+      {:else if activeTab === 'vps'}
+        <VPSManagerView />
+      {:else if activeTab === 'profile'}
+        <ProfileView />
       {:else if activeTab === 'deployments'}
         <div class="space-y-6 panel-enter">
           <div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Semua Deployments</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Riwayat build dan status eksekusi di seluruh Data Plane worker nodes.
+              Riwayat build yang dikumpulkan dari <code class="font-mono">/api/v1/projects/:id/deployments</code>.
             </p>
           </div>
 
           <div class="bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse">
-                <thead>
-                  <tr class="bg-neutral-subtle text-xs font-bold text-neutral-secondary border-b border-neutral-border">
-                    <th class="py-3.5 px-5">Project</th>
-                    <th class="py-3.5 px-5">Status</th>
-                    <th class="py-3.5 px-5">Commit &amp; Branch</th>
-                    <th class="py-3.5 px-5">Worker Node</th>
-                    <th class="py-3.5 px-5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-neutral-border text-xs">
-                  {#each starshipStore.deployments as dep (dep.id)}
-                    {@const prj = starshipStore.projects.find((p) => p.id === dep.projectId)}
-                    <tr class="hover:bg-neutral-subtle/60">
-                      <td class="py-3.5 px-5">
-                        <div class="font-bold text-neutral-dark">{prj?.name ?? dep.projectId}</div>
-                        <div class="font-mono text-[11px] text-neutral-secondary">{dep.id}</div>
-                      </td>
-                      <td class="py-3.5 px-5">
-                        <StatusBadge status={dep.status} />
-                      </td>
-                      <td class="py-3.5 px-5">
-                        <div class="font-mono text-neutral-dark">{dep.commitHash} ({dep.branch})</div>
-                        <div class="text-neutral-secondary truncate max-w-xs">{dep.commitMessage}</div>
-                      </td>
-                      <td class="py-3.5 px-5 font-mono text-neutral-secondary">{dep.nodeId}</td>
-                      <td class="py-3.5 px-5 text-right">
-                        <button
-                          type="button"
-                          onclick={() => openProject(dep.projectId, dep.id)}
-                          class="px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white font-bold cursor-pointer"
-                        >
-                          Lihat Log
-                        </button>
-                      </td>
+            {#if sspanelStore.allDeployments.length === 0}
+              <p class="p-10 text-center text-sm text-neutral-secondary">
+                Belum ada deployment tercatat di Control Plane.
+              </p>
+            {:else}
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-neutral-subtle text-xs font-bold text-neutral-secondary border-b border-neutral-border">
+                      <th class="py-3.5 px-5">Project</th>
+                      <th class="py-3.5 px-5">Status</th>
+                      <th class="py-3.5 px-5">Branch &amp; Commit</th>
+                      <th class="py-3.5 px-5">Worker Node</th>
+                      <th class="py-3.5 px-5 text-right">Aksi</th>
                     </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody class="divide-y divide-neutral-border text-xs">
+                    {#each sspanelStore.allDeployments as dep (dep.id)}
+                      {@const prj = sspanelStore.projects.find((p) => p.id === dep.project_id)}
+                      <tr class="hover:bg-neutral-subtle/60">
+                        <td class="py-3.5 px-5">
+                          <div class="font-bold text-neutral-dark">{prj?.name ?? dep.project_id}</div>
+                          <div class="font-mono text-[11px] text-neutral-secondary">{dep.id}</div>
+                        </td>
+                        <td class="py-3.5 px-5">
+                          <StatusBadge status={dep.status} />
+                        </td>
+                        <td class="py-3.5 px-5 font-mono text-neutral-dark">
+                          {dep.branch} {dep.commit_hash ? `(${dep.commit_hash})` : ''}
+                        </td>
+                        <td class="py-3.5 px-5 font-mono text-neutral-secondary">{dep.node_id || 'fallback DATA_PLANE_URL'}</td>
+                        <td class="py-3.5 px-5 text-right">
+                          <button
+                            type="button"
+                            onclick={() => openProject(dep.project_id, dep.id)}
+                            class="px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white font-bold cursor-pointer"
+                          >
+                            Lihat Log
+                          </button>
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
           </div>
         </div>
       {:else if activeTab === 'nodes'}
         <div class="space-y-6 panel-enter">
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Worker Nodes (Data Plane)</h1>
-            <p class="text-sm text-neutral-secondary mt-1">
-              Telemetri node scheduler berdasarkan heartbeat <code class="font-mono">/api/v1/nodes/heartbeat</code> dan probe <code class="font-mono">/readyz</code>.
-            </p>
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Worker Nodes (Data Plane)</h1>
+              <p class="text-sm text-neutral-secondary mt-1">
+                Daftar real-time dari <code class="font-mono">GET /api/v1/nodes</code> di Control Plane.
+              </p>
+            </div>
+            <button
+              type="button"
+              onclick={() => sspanelStore.refreshNodes()}
+              class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+              <span>Refresh Nodes</span>
+            </button>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {#each starshipStore.nodes as node (node.nodeId)}
-              <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 class="text-base font-extrabold text-neutral-dark font-mono">{node.nodeId}</h2>
-                    <p class="text-xs font-mono text-neutral-secondary mt-0.5">{node.url} • {node.role}</p>
+          {#if sspanelStore.nodes.length === 0}
+            <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-2">
+              <h2 class="text-base font-extrabold text-neutral-dark">Belum ada Data Plane worker terdaftar</h2>
+              <p class="text-sm text-neutral-secondary max-w-lg mx-auto leading-relaxed">
+                Saat kamu nanti menjalankan <code class="font-mono">data-plan</code>, worker otomatis mendaftar ke <code class="font-mono">POST /api/v1/nodes/register</code> dan telemetri CPU/RAM/disk akan tampil di sini.
+              </p>
+            </div>
+          {:else}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {#each sspanelStore.nodes as node (node.node_id)}
+                <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 class="text-base font-extrabold text-neutral-dark font-mono">{node.node_id}</h2>
+                      <p class="text-xs font-mono text-neutral-secondary mt-0.5">{node.url} • {node.role}</p>
+                    </div>
+                    <StatusBadge status={node.status} />
                   </div>
-                  <StatusBadge status={node.status} />
-                </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                    <div class="text-neutral-secondary">CPU</div>
-                    <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.cpuUsagePercent.toFixed(1)}%</div>
-                  </div>
-                  <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                    <div class="text-neutral-secondary">RAM Free</div>
-                    <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.memoryFreeMb} MB</div>
-                  </div>
-                  <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                    <div class="text-neutral-secondary">Disk Free</div>
-                    <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{Math.round(node.diskFreeMb / 1024)} GB</div>
-                  </div>
-                  <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                    <div class="text-neutral-secondary">Sites Aktif</div>
-                    <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.activeSitesCount}</div>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
+                      <div class="text-neutral-secondary">CPU</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.cpu_usage_percent.toFixed(1)}%</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
+                      <div class="text-neutral-secondary">RAM Free</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.memory_free_mb} MB</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
+                      <div class="text-neutral-secondary">Disk Free</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{Math.round(node.disk_free_mb / 1024)} GB</div>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
+                      <div class="text-neutral-secondary">Sites Aktif</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.active_sites_count}</div>
+                    </div>
                   </div>
                 </div>
-
-                <div class="pt-3 border-t border-neutral-border flex items-center justify-between gap-3">
-                  <span class="text-xs text-neutral-secondary">
-                    Readiness: <strong class="font-mono text-neutral-dark">{node.isReady ? '/readyz 200 READY' : '/readyz 503 NOT_READY'}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onclick={() => starshipStore.toggleNodeReady(node.nodeId)}
-                    class="px-3.5 py-2 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
-                  >
-                    {node.isReady ? 'Simulasi Degraded' : 'Pulihkan Ready'}
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {:else if activeTab === 'billing'}
-        <div class="space-y-6 panel-enter">
+        <div class="space-y-8 panel-enter">
           <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Billing &amp; Kuota</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Saldo, Top Up &amp; Paket</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Pemakaian menit build dan bandwidth bulanan yang tercatat di Control Plane.
+              Kelola saldo dompet, riwayat transaksi, dan pilih paket hosting Pemula, Menengah, atau Cloud VPS.
             </p>
           </div>
 
-          <div class="bg-white rounded-3xl border border-neutral-border p-6 sm:p-7 shadow-subtle space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <span class="text-xs font-bold uppercase tracking-wider text-neutral-secondary">Paket Aktif</span>
-                <h2 class="text-2xl font-extrabold text-neutral-dark uppercase mt-0.5">{starshipStore.billing.plan}</h2>
+          <!-- Top Up & Balance Info Grid -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form
+              onsubmit={handleTopUp}
+              class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5"
+            >
+              <div class="flex items-center justify-between gap-2 pb-4 border-b border-neutral-border">
+                <div>
+                  <div class="text-xs font-bold text-neutral-secondary">Sisa Saldo Tersedia</div>
+                  <div class="text-2xl font-extrabold text-brand-red font-mono tabular-nums mt-0.5">
+                    {formatIDR(sspanelStore.walletBalance)}
+                  </div>
+                </div>
+                <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border font-mono text-[11px] font-bold uppercase text-neutral-dark">
+                  {currentPlan}
+                </span>
               </div>
-              <div class="flex flex-wrap gap-2">
-                {#each (['hobby', 'pro', 'team'] as const) as p (p)}
+
+              <div>
+                <span class="block text-xs font-bold text-neutral-dark mb-2">Nominal Cepat</span>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {#each [20000, 45000, 120000, 250000] as preset (preset)}
+                    <button
+                      type="button"
+                      onclick={() => (topupAmount = preset)}
+                      class="py-2 px-2 rounded-xl border text-xs font-mono font-bold cursor-pointer {Number(topupAmount) === preset
+                        ? 'border-brand-red bg-brand-red-subtle text-brand-red'
+                        : 'border-neutral-border bg-neutral-subtle text-neutral-dark hover:bg-white'}"
+                    >
+                      {formatIDR(preset).replace('Rp', '').trim()}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="topup-amount" class="block text-xs font-bold text-neutral-dark mb-1.5">Nominal Top Up (IDR)</label>
+                  <input
+                    id="topup-amount"
+                    type="number"
+                    min="10000"
+                    step="5000"
+                    bind:value={topupAmount}
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark"
+                  />
+                </div>
+                <div>
+                  <label for="topup-method" class="block text-xs font-bold text-neutral-dark mb-1.5">Metode Pembayaran</label>
+                  <select
+                    id="topup-method"
+                    bind:value={topupMethod}
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-bold text-neutral-dark"
+                  >
+                    <option value="qris">QRIS Instan</option>
+                    <option value="va_bca">Virtual Account Bank</option>
+                    <option value="ewallet">E-Wallet (GoPay / OVO / DANA)</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isToppingUp}
+                class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold shadow-md shadow-brand-red/20 cursor-pointer"
+              >
+                {isToppingUp ? 'Memproses Top Up...' : `Top Up ${formatIDR(Number(topupAmount) || 0)} Sekarang`}
+              </button>
+            </form>
+
+            <!-- Transactions History -->
+            <section class="lg:col-span-7 bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
+              <div class="px-6 py-4 border-b border-neutral-border flex items-center justify-between">
+                <h2 class="text-base font-extrabold text-neutral-dark">Riwayat Saldo &amp; Pembayaran</h2>
+                <span class="text-xs font-mono text-neutral-secondary">{sspanelStore.walletTransactions.length} transaksi</span>
+              </div>
+              {#if sspanelStore.walletTransactions.length === 0}
+                <p class="p-8 text-center text-xs text-neutral-secondary">
+                  Belum ada riwayat transaksi. Lakukan top up saldo di sebelah kiri untuk mengaktifkan paket Pemula/Menengah atau membayar tagihan Cloud VPS.
+                </p>
+              {:else}
+                <div class="overflow-x-auto max-h-[300px]">
+                  <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr class="bg-neutral-subtle text-neutral-secondary font-bold border-b border-neutral-border">
+                        <th class="py-3 px-4">Keterangan</th>
+                        <th class="py-3 px-4">Metode</th>
+                        <th class="py-3 px-4 text-right">Nominal</th>
+                        <th class="py-3 px-4 text-right">Saldo Akhir</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-border">
+                      {#each sspanelStore.walletTransactions as tx (tx.id)}
+                        <tr>
+                          <td class="py-3 px-4">
+                            <div class="font-bold text-neutral-dark">{tx.description}</div>
+                            <div class="font-mono text-[10px] text-neutral-secondary">{tx.id}</div>
+                          </td>
+                          <td class="py-3 px-4 font-mono text-neutral-secondary">{tx.payment_method}</td>
+                          <td class="py-3 px-4 text-right font-mono font-bold {tx.amount_idr >= 0 ? 'text-emerald-700' : 'text-red-700'}">
+                            {tx.amount_idr >= 0 ? `+${formatIDR(tx.amount_idr)}` : formatIDR(tx.amount_idr)}
+                          </td>
+                          <td class="py-3 px-4 text-right font-mono font-bold text-neutral-dark">
+                            {formatIDR(tx.balance_after)}
+                          </td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </section>
+          </div>
+
+          <!-- Hosting Packages (Pemula 20k, Menengah 45k, VPS 120k) -->
+          <section class="space-y-4">
+            <h2 class="text-xl font-extrabold text-neutral-dark">Pilih Paket Hosting &amp; Cloud VPS</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {#each sspanelStore.hostingPackages as pkg (pkg.id)}
+                {@const isActive = currentPlan === pkg.id}
+                <div
+                  class="rounded-3xl bg-white p-6 flex flex-col justify-between gap-5 relative {isActive || pkg.popular
+                    ? 'border-2 border-brand-red shadow-card'
+                    : 'border border-neutral-border shadow-subtle'}"
+                >
+                  {#if isActive}
+                    <span class="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                      Paket Aktif
+                    </span>
+                  {:else if pkg.popular}
+                    <span class="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider">
+                      Populer
+                    </span>
+                  {/if}
+                  <div class="space-y-3">
+                    <h3 class="text-lg font-extrabold text-neutral-dark">{pkg.name}</h3>
+                    <div>
+                      <div class="font-mono text-2xl font-extrabold text-neutral-dark">
+                        {formatIDR(pkg.hourly_rate_idr)}<span class="text-xs font-normal text-neutral-secondary">/jam</span>
+                      </div>
+                      <div class="text-[11px] font-mono font-bold text-emerald-700 mt-0.5">
+                        Pay-As-You-Go • Cap Maks. {formatIDR(pkg.monthly_cap_idr)}/bln
+                      </div>
+                    </div>
+                    <p class="text-xs text-neutral-secondary">{pkg.tagline}</p>
+                    <ul class="pt-3 border-t border-neutral-border space-y-2 text-xs text-neutral-body font-mono">
+                      <li>• {(pkg.ram_mb / 1024).toFixed(0)} GB RAM / {pkg.cores} Core CPU</li>
+                      <li>• {pkg.storage_gb} GB NVMe Storage</li>
+                      <li>
+                        • {pkg.category === 'vps'
+                          ? 'Full akses VPS (Debian 13 / Ubuntu 24.04)'
+                          : `${pkg.max_databases} Database PostgreSQL/MySQL`}
+                      </li>
+                      <li>• Akses terminal terotorisasi</li>
+                    </ul>
+                    {#if pkg.billing_note}
+                      <p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+                        {pkg.billing_note}
+                      </p>
+                    {/if}
+                  </div>
+
                   <button
                     type="button"
-                    disabled={starshipStore.billing.plan === p}
-                    onclick={() => starshipStore.upgradePlan(p)}
-                    class="px-4 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer disabled:opacity-50 {starshipStore.billing.plan === p
+                    disabled={isActive || subscribingPlanId === pkg.id}
+                    onclick={() => handleSubscribePackage(pkg.id)}
+                    class="w-full py-2.5 rounded-2xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 {isActive
                       ? 'bg-neutral-dark text-white'
-                      : 'border border-neutral-border bg-white hover:border-brand-red text-neutral-dark'}"
+                      : 'bg-brand-red hover:bg-brand-red-hover text-white'}"
                   >
-                    {starshipStore.billing.plan === p ? `${p} (Aktif)` : `Pilih ${p}`}
+                    {#if isActive}
+                      Sedang Aktif (PAYG)
+                    {:else if subscribingPlanId === pkg.id}
+                      Memproses...
+                    {:else if pkg.category === 'vps'}
+                      Tambah VM &amp; Bayar Setelah Dibuat →
+                    {:else}
+                      Mulai PAYG ({formatIDR(pkg.hourly_rate_idr)}/jam)
+                    {/if}
                   </button>
-                {/each}
-              </div>
+                </div>
+              {/each}
             </div>
+          </section>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-3 border-t border-neutral-border">
+          <!-- Pay-As-You-Go Hourly Meter & Cap Progress -->
+          {#if sspanelStore.billing?.subscription}
+            {@const sub = sspanelStore.billing.subscription}
+            {@const cap = sub.monthly_cap_idr ?? 0}
+            {@const spend = sub.current_spend_idr ?? 0}
+            {@const spendPct = cap > 0 ? Math.min(100, Math.round((spend / cap) * 100)) : 0}
+            <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-base font-extrabold text-neutral-dark">
+                    Meter Pemakaian Pay-As-You-Go ({currentPlan.toUpperCase()})
+                  </h2>
+                  <p class="text-xs text-neutral-secondary mt-0.5">
+                    Saldo terpotong per jam sesuai pemakaian (<code class="font-mono">{formatIDR(sub.hourly_rate_idr ?? 0)}/jam</code>) dan otomatis berhenti menagih saat menyentuh batas maksimal bulanan.
+                  </p>
+                </div>
+                {#if cap > 0 && spend >= cap}
+                  <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold font-mono">
+                    CAP TERCAPAI (Sisa Bulan Gratis Rp 0)
+                  </span>
+                {:else}
+                  <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark text-xs font-bold font-mono">
+                    {sub.hours_billed ?? 0} jam ditagih bulan ini
+                  </span>
+                {/if}
+              </div>
+
+              {#if cap > 0}
+                <div class="space-y-1.5">
+                  <div class="flex justify-between text-xs font-bold">
+                    <span class="text-neutral-secondary">Tagihan Berjalan vs Cap Bulanan</span>
+                    <span class="font-mono text-neutral-dark tabular-nums">
+                      {formatIDR(spend)} / {formatIDR(cap)} ({spendPct}%)
+                    </span>
+                  </div>
+                  <div class="h-2.5 rounded-full bg-neutral-muted overflow-hidden">
+                    <div
+                      class="h-full rounded-full {spend >= cap ? 'bg-emerald-500' : 'bg-brand-red'}"
+                      style={`width: ${spendPct}%`}
+                    ></div>
+                  </div>
+                </div>
+              {/if}
+
+              {#if (sub.hourly_rate_idr ?? 0) > 0}
+                <div class="pt-2 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
+                  <span class="text-xs text-neutral-secondary">
+                    Simulasikan tagihan PAYG lokal (<code class="font-mono">POST /api/v1/billing/tick</code>):
+                  </span>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isTickingUsage}
+                      onclick={() => handleSimulatePaygHours(1)}
+                      class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
+                    >
+                      +1 Jam ({formatIDR(sub.hourly_rate_idr ?? 0)})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isTickingUsage}
+                      onclick={() => handleSimulatePaygHours(24)}
+                      class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
+                    >
+                      +24 Jam (1 Hari)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isTickingUsage}
+                      onclick={() => handleSimulatePaygHours(720)}
+                      class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      +720 Jam (Uji Cap 1 Bln)
+                    </button>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          <!-- Quota Usage & Legacy Webhook Dev Tools -->
+          <div class="bg-white rounded-3xl border border-neutral-border p-6 sm:p-7 shadow-subtle space-y-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div class="space-y-2">
                 <div class="flex justify-between text-xs font-bold">
                   <span class="text-neutral-secondary">Build Minutes Digunakan</span>
                   <span class="font-mono text-neutral-dark tabular-nums">
-                    {starshipStore.billing.buildMinutesUsed}
-                    {starshipStore.billing.buildMinutesLimit ? ` / ${starshipStore.billing.buildMinutesLimit} menit` : ' menit (Unlimited)'}
+                    {minutesUsed}
+                    {minutesLimit ? ` / ${minutesLimit} menit` : ' menit (Unlimited)'}
                   </span>
                 </div>
-                {#if starshipStore.billing.buildMinutesLimit}
+                {#if minutesLimit}
                   <div class="h-2.5 rounded-full bg-neutral-muted overflow-hidden">
                     <div
                       class="h-full rounded-full {quotaPct >= 90 ? 'bg-brand-red' : 'bg-emerald-500'}"
@@ -621,31 +1160,62 @@
                 <div class="flex justify-between text-xs font-bold">
                   <span class="text-neutral-secondary">Bandwidth Bulan Ini</span>
                   <span class="font-mono text-neutral-dark tabular-nums">
-                    {starshipStore.billing.bandwidthGb} / {starshipStore.billing.bandwidthLimitGb} GB
+                    {bandwidthGb} / {bandwidthLimitGb} GB
                   </span>
                 </div>
                 <div class="h-2.5 rounded-full bg-neutral-muted overflow-hidden">
                   <div
                     class="h-full rounded-full bg-brand-orange"
-                    style={`width: ${Math.min(100, Math.round((starshipStore.billing.bandwidthGb / starshipStore.billing.bandwidthLimitGb) * 100))}%`}
+                    style={`width: ${Math.min(100, Math.round((bandwidthGb / bandwidthLimitGb) * 100))}%`}
                   ></div>
                 </div>
               </div>
             </div>
+
+            <div class="pt-4 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
+              <div class="text-xs text-neutral-secondary">
+                Simulasi developer (<code class="font-mono text-neutral-dark">POST /api/v1/billing/webhook</code> / checkout):
+              </div>
+              <div class="flex flex-wrap gap-2">
+                {#each planKeys as p (p)}
+                  <button
+                    type="button"
+                    onclick={() => handleCheckout(p)}
+                    class="px-2.5 py-1 rounded-lg bg-neutral-subtle border border-neutral-border hover:border-brand-red text-[11px] font-bold uppercase text-neutral-dark cursor-pointer"
+                  >
+                    Checkout {p}
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => sspanelStore.applyPlanDevWebhook(p)}
+                    class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold uppercase text-neutral-dark cursor-pointer"
+                  >
+                    Set {p}
+                  </button>
+                {/each}
+              </div>
+            </div>
+
+            {#if checkoutUrl}
+              <div class="p-4 rounded-2xl bg-neutral-subtle border border-neutral-border text-xs space-y-1">
+                <div class="font-bold text-neutral-dark">Respons Checkout Gateway:</div>
+                <div class="font-mono text-neutral-secondary break-all">{checkoutUrl}</div>
+              </div>
+            {/if}
           </div>
         </div>
       {:else}
-        <!-- Docs / Quick Guide -->
+        <!-- Referensi API -->
         <div class="space-y-6 panel-enter">
           <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Panduan Deploy STARSHIP</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Referensi Stack &amp; Endpoint SSPanel</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Referensi cepat agar repository kamu langsung sukses ter-build oleh Data Plane.
+              Endpoint Control Plane (<code class="font-mono">{sspanelStore.apiBaseUrl}</code>) yang sudah tersambung langsung dengan dashboard ini.
             </p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {#each (Object.keys(FRAMEWORK_META) as Framework[]) as fw (fw)}
+            {#each frameworkKeys as fw (fw)}
               <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-2">
                 <h2 class="text-base font-extrabold text-neutral-dark">{FRAMEWORK_META[fw].label}</h2>
                 <p class="text-xs font-mono text-neutral-secondary">
@@ -661,4 +1231,8 @@
   </div>
 </div>
 
-<LivePreviewModal project={previewProject} onClose={() => (previewProject = null)} />
+<LivePreviewModal
+  project={previewTarget?.project ?? null}
+  deployment={previewTarget?.deployment}
+  onClose={() => (previewTarget = null)}
+/>
