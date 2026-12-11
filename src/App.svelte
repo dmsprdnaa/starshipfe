@@ -1,22 +1,43 @@
 <script lang="ts">
-  import DashboardPage from './lib/components/DashboardPage.svelte';
+  import { onMount } from 'svelte';
+  import { sspanelStore } from './lib/store.svelte';
   import LandingPage from './lib/components/LandingPage.svelte';
   import LoginPage from './lib/components/LoginPage.svelte';
-  import { starshipStore } from './lib/store.svelte';
+  import DashboardPage from './lib/components/DashboardPage.svelte';
 
   type PageRoute = 'landing' | 'login' | 'dashboard';
+  type DashboardTab =
+    | 'overview'
+    | 'projects'
+    | 'databases'
+    | 'vps'
+    | 'billing'
+    | 'profile';
   let currentPage = $state<PageRoute>('landing');
+  let requestedDashboardTab = $state<DashboardTab>('overview');
+  let isProcessingOAuth = $state(false);
 
-  function navigateTo(page: PageRoute) {
-    const resolved: PageRoute = page === 'dashboard' && !starshipStore.user ? 'login' : page;
-    currentPage = resolved;
+  function navigateTo(page: PageRoute, tab?: DashboardTab) {
+    if (tab) {
+      requestedDashboardTab = tab;
+    } else if (page === 'dashboard' && !window.location.hash.startsWith('#/dashboard/')) {
+      requestedDashboardTab = 'overview';
+    }
+    if (page === 'dashboard' && !sspanelStore.user) {
+      currentPage = 'login';
+      if (typeof window !== 'undefined') window.location.hash = '#/login';
+      return;
+    }
+    currentPage = page;
     if (typeof window !== 'undefined') {
-      if (resolved === 'login') {
-        window.location.hash = '#/login';
-      } else if (resolved === 'dashboard') {
-        window.location.hash = '#/dashboard';
-      } else {
-        window.location.hash = '#/';
+      const targetHash =
+        page === 'landing'
+          ? '#/'
+          : page === 'dashboard' && requestedDashboardTab !== 'overview'
+            ? `#/dashboard/${requestedDashboardTab}`
+            : `#/${page}`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -27,8 +48,14 @@
     const hash = window.location.hash;
     if (hash === '#/login' || hash === '#login') {
       currentPage = 'login';
-    } else if (hash === '#/dashboard' || hash === '#dashboard') {
-      if (!starshipStore.user) {
+    } else if (hash === '#/dashboard' || hash === '#dashboard' || hash.startsWith('#/dashboard/')) {
+      if (hash.startsWith('#/dashboard/')) {
+        const seg = hash.replace('#/dashboard/', '') as DashboardTab;
+        if (['overview', 'projects', 'databases', 'vps', 'billing', 'profile'].includes(seg)) {
+          requestedDashboardTab = seg;
+        }
+      }
+      if (!sspanelStore.user) {
         currentPage = 'login';
         window.location.hash = '#/login';
       } else {
@@ -39,6 +66,31 @@
     }
   }
 
+  onMount(() => {
+    const params =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    if (params && (params.has('code') || params.has('error'))) {
+      isProcessingOAuth = true;
+      void (async () => {
+        try {
+          const cb = await sspanelStore.handleOAuthRedirectCallback();
+          if (cb.handled && cb.page) {
+            navigateTo(cb.page, cb.tab);
+          }
+          await Promise.allSettled([
+            sspanelStore.checkHealth(),
+            sspanelStore.refreshVPSPlans(),
+            sspanelStore.refreshPackages()
+          ]);
+        } finally {
+          isProcessingOAuth = false;
+        }
+      })();
+      return;
+    }
+    void sspanelStore.bootstrap();
+  });
+
   $effect(() => {
     syncHashRoute();
     window.addEventListener('hashchange', syncHashRoute);
@@ -48,47 +100,59 @@
   });
 </script>
 
-<!-- Global Toast Notification (rendered outside transformed containers) -->
-{#if starshipStore.toast}
+<!-- Global Toast Notification -->
+{#if sspanelStore.toast}
   <div
     role="status"
     aria-live="polite"
-    class="fixed top-5 right-5 z-[60] max-w-sm w-[calc(100vw-2.5rem)] panel-enter"
+    class="fixed bottom-5 right-5 z-[60] max-w-sm rounded-2xl px-4 py-3 shadow-2xl border flex items-center gap-3 panel-enter {sspanelStore.toast.tone === 'error'
+      ? 'bg-red-950 text-white border-red-700'
+      : sspanelStore.toast.tone === 'success'
+        ? 'bg-neutral-dark text-white border-emerald-500/40'
+        : 'bg-neutral-dark text-white border-slate-700'}"
   >
-    <div
-      class="px-4 py-3 rounded-2xl shadow-2xl border flex items-center justify-between gap-3 text-xs font-semibold {starshipStore.toast.tone === 'error'
-        ? 'bg-red-950 text-white border-red-800'
-        : starshipStore.toast.tone === 'success'
-          ? 'bg-neutral-dark text-white border-emerald-700'
-          : 'bg-neutral-dark text-white border-slate-700'}"
+    <span
+      class="material-symbols-outlined text-[20px] flex-shrink-0 {sspanelStore.toast.tone === 'error'
+        ? 'text-red-400'
+        : sspanelStore.toast.tone === 'success'
+          ? 'text-emerald-400'
+          : 'text-brand-orange'}"
+      aria-hidden="true"
     >
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span
-          class="w-2 h-2 rounded-full flex-shrink-0 {starshipStore.toast.tone === 'error'
-            ? 'bg-red-400'
-            : starshipStore.toast.tone === 'success'
-              ? 'bg-emerald-400'
-              : 'bg-brand-orange'}"
-          aria-hidden="true"
-        ></span>
-        <span class="leading-snug">{starshipStore.toast.message}</span>
-      </div>
-      <button
-        type="button"
-        onclick={() => starshipStore.dismissToast()}
-        aria-label="Tutup notifikasi"
-        class="text-slate-300 hover:text-white p-1 rounded cursor-pointer flex-shrink-0"
-      >
-        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
-      </button>
-    </div>
+      {sspanelStore.toast.tone === 'error'
+        ? 'error'
+        : sspanelStore.toast.tone === 'success'
+          ? 'check_circle'
+          : 'info'}
+    </span>
+    <p class="text-xs sm:text-sm font-semibold leading-snug">{sspanelStore.toast.message}</p>
+    <button
+      type="button"
+      onclick={() => sspanelStore.dismissToast()}
+      aria-label="Tutup notifikasi"
+      class="ml-auto text-slate-400 hover:text-white cursor-pointer"
+    >
+      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+    </button>
   </div>
 {/if}
 
-{#if currentPage === 'dashboard' && starshipStore.user}
-  <DashboardPage onNavigate={navigateTo} />
+{#if isProcessingOAuth}
+  <div class="min-h-screen bg-neutral-subtle flex items-center justify-center p-6">
+    <div class="bg-white rounded-3xl border border-neutral-border p-8 max-w-sm w-full text-center space-y-3 shadow-card">
+      <div class="w-11 h-11 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center animate-pulse">
+        <span class="material-symbols-outlined text-[24px]" aria-hidden="true">sync_lock</span>
+      </div>
+      <h1 class="text-base font-extrabold text-neutral-dark">Menyelesaikan Autentikasi OAuth</h1>
+      <p class="text-xs text-neutral-secondary leading-relaxed">
+        Menukar authorization code dengan Control Plane &amp; menyimpan sesi ke PostgreSQL...
+      </p>
+    </div>
+  </div>
+{:else if currentPage === 'landing'}
+  <LandingPage onNavigate={navigateTo} />
 {:else if currentPage === 'login'}
   <LoginPage onNavigate={navigateTo} />
 {:else}
-  <LandingPage onNavigate={navigateTo} />
+  <DashboardPage initialTab={requestedDashboardTab} onNavigate={navigateTo} />
 {/if}
