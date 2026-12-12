@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { sspanelStore } from '../store.svelte';
-  import { formatIDR, FRAMEWORK_META, type Framework } from '../types';
+  import { formatIDR } from '../types';
 
   let {
     onNavigate
@@ -21,50 +21,93 @@
   let scrollTimeout: number | null = null;
   let lastScrollY = 0;
 
-  // Interactive Hero Framework Demo
-  let previewFramework = $state<Framework>('nextjs');
-  const demoSamples: Record<
-    Framework,
-    { repo: string; command: string; output: string; url: string; duration: string }
-  > = {
-    nextjs: {
-      repo: 'github.com/developer/tokoku-storefront',
-      command: 'npm ci && npm run build',
-      output: 'Route (app) / -> static export generated in out/',
-      url: 'https://tokoku.sspanel.local',
-      duration: '24s'
-    },
-    vite: {
-      repo: 'github.com/developer/admin-dashboard',
-      command: 'npm ci && npm run build',
-      output: 'dist/index.html 1.42 kB | dist/assets/index.js 118 kB',
-      url: 'https://admin-panel.sspanel.local',
-      duration: '14s'
-    },
-    svelte: {
-      repo: 'github.com/developer/landing-kopi-senja',
-      command: 'npm ci && npm run build',
-      output: 'build/client/_app/immutable/entry/app.js ready',
-      url: 'https://kopi-senja.sspanel.local',
-      duration: '12s'
-    },
-    golang: {
-      repo: 'github.com/developer/docs-api-gateway',
-      command: 'go build -o .starship-bin/app ./...',
-      output: 'Go binary compiled + static portal staged cleanly',
-      url: 'https://api-docs.sspanel.local',
-      duration: '8s'
-    },
-    static: {
-      repo: 'github.com/developer/portofolio-minimal',
-      command: 'git clone --depth 1 (zero build step)',
-      output: 'index.html & assets staged (all .env* files excluded)',
-      url: 'https://portofolio.sspanel.local',
-      duration: '2s'
-    }
-  };
+  const heroServices = [
+    { icon: 'dns', label: 'Shared hosting' },
+    { icon: 'cloud', label: 'Cloud VPS' },
+    { icon: 'database', label: 'Database' },
+    { icon: 'terminal', label: 'Terminal' },
+    { icon: 'deployed_code', label: 'Git deployment' },
+    { icon: 'shield_lock', label: 'Environment aman' },
+    { icon: 'speed', label: 'Build cepat' }
+  ];
 
-  let activeDemo = $derived(demoSamples[previewFramework]);
+  let heroIconStage: HTMLDivElement | null = null;
+  let heroOrbitOuter: HTMLDivElement | null = null;
+  let heroOrbitInner: HTMLDivElement | null = null;
+  let heroIconRefs: HTMLSpanElement[] = [];
+  let heroIconHighlightRefs: HTMLSpanElement[] = [];
+  let isHeroIconHovered = false;
+
+  function smoothstep(value: number): number {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  }
+
+  function signedCircularDistance(index: number, phase: number, total: number): number {
+    let distance = (((index - phase) % total) + total) % total;
+    if (distance > total / 2) distance -= total;
+    return distance;
+  }
+
+  onMount(() => {
+    const total = heroServices.length;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let phase = 3;
+    let speedMultiplier = 1;
+    let lastTime = performance.now();
+    let frameId = 0;
+
+    function animateIcons(now: number) {
+      const delta = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const targetSpeed = prefersReducedMotion ? 0.2 : isHeroIconHovered ? 0.15 : 1;
+      speedMultiplier += (targetSpeed - speedMultiplier) * Math.min(1, delta * 6);
+      phase += delta * 0.55 * speedMultiplier;
+
+      const time = now / 1000;
+      const orbitSpeed = prefersReducedMotion ? 0.34 : 0.72;
+      const orbitAmplitude = prefersReducedMotion ? 24 : 36;
+      if (heroOrbitOuter) {
+        const wave = Math.sin(time * orbitSpeed);
+        const driftX = wave * orbitAmplitude;
+        const driftY = Math.cos(time * orbitSpeed) * orbitAmplitude * 0.7;
+        const scale = 1 + wave * 0.065;
+        heroOrbitOuter.style.transform = `translate(calc(-50% + ${driftX}px), ${driftY}px) scale(${scale})`;
+      }
+      if (heroOrbitInner) {
+        const innerWave = Math.sin(time * orbitSpeed * 0.82 + Math.PI / 2);
+        const driftX = innerWave * orbitAmplitude * 0.6;
+        const driftY = Math.cos(time * orbitSpeed * 0.82 + Math.PI / 2) * orbitAmplitude * 0.5;
+        const scale = 1 + innerWave * 0.055;
+        heroOrbitInner.style.transform = `translate(calc(-50% + ${driftX}px), ${driftY}px) scale(${scale})`;
+      }
+
+      const stageWidth = heroIconStage?.clientWidth ?? 460;
+      const step = stageWidth < 400 ? 52 : 72;
+      for (let index = 0; index < total; index += 1) {
+        const icon = heroIconRefs[index];
+        const highlight = heroIconHighlightRefs[index];
+        if (!icon) continue;
+
+        const distance = signedCircularDistance(index, phase, total);
+        const absoluteDistance = Math.abs(distance);
+        const focus = smoothstep(1 - absoluteDistance / 0.85);
+        const scale = 0.66 + 0.34 * focus;
+        const arcY = absoluteDistance * absoluteDistance;
+        const opacity = absoluteDistance > 2.75 ? Math.max(0, 1 - (absoluteDistance - 2.75) / 0.72) : 1;
+
+        icon.style.transform = `translate3d(calc(-50% + ${distance * step}px), calc(-50% + ${arcY}px), 0) scale(${scale})`;
+        icon.style.opacity = String(opacity);
+        icon.style.zIndex = String(Math.round(20 - absoluteDistance * 3));
+        if (highlight) highlight.style.opacity = String(focus);
+      }
+
+      frameId = window.requestAnimationFrame(animateIcons);
+    }
+
+    frameId = window.requestAnimationFrame(animateIcons);
+    return () => window.cancelAnimationFrame(frameId);
+  });
 
   // FAQ state
   let openFaq = $state<number | null>(0);
@@ -145,7 +188,7 @@
         class="flex items-center gap-2.5 group flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
       >
         <div
-          class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-red to-brand-orange flex items-center justify-center shadow-md shadow-brand-red/20 group-hover:scale-105 transition-transform"
+          class="w-9 h-9 rounded-xl bg-brand-red flex items-center justify-center shadow-md shadow-brand-red/20 group-hover:scale-105 transition-transform"
         >
           <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -242,25 +285,46 @@
 
   <main class="flex-1 {isMobileNavOpen ? 'pointer-events-none' : ''}" inert={isMobileNavOpen}>
     <!-- HERO -->
-    <section id="top" class="relative overflow-hidden pt-28 sm:pt-32 lg:pt-36 pb-14 lg:pb-20 bg-white">
-      <div class="pointer-events-none absolute top-12 left-0 right-0 w-full z-0 select-none overflow-hidden" aria-hidden="true">
-        <img
-          src="/icon/herobg.png"
-          alt=""
-          width="1440"
-          height="900"
-          class="w-full h-auto object-cover object-top opacity-30 sm:opacity-15"
-        />
-        <div class="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-white via-white/90 to-transparent"></div>
-      </div>
+    <section id="top" class="hero-section relative isolate overflow-hidden pt-28 sm:pt-32 lg:pt-36 pb-14 lg:pb-20 bg-neutral-subtle">
+      <div class="hero-orbit hero-orbit-outer" bind:this={heroOrbitOuter} aria-hidden="true"></div>
+      <div class="hero-orbit hero-orbit-inner" bind:this={heroOrbitInner} aria-hidden="true"></div>
 
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-4xl mx-auto text-center">
-          <h1 class="text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]">
-            Push Kode dari Git. Website Langsung Online.
+          <p class="sr-only">Layanan: Shared hosting, Cloud VPS, database, terminal, Git deployment, keamanan environment, dan build cepat.</p>
+          <div
+            class="hero-icon-stage mx-auto mb-7 sm:mb-9"
+            bind:this={heroIconStage}
+            role="region"
+            aria-roledescription="marquee"
+            aria-label="Layanan shared hosting dan VPS"
+            onmouseenter={() => (isHeroIconHovered = true)}
+            onmouseleave={() => (isHeroIconHovered = false)}
+          >
+            {#each heroServices as service, index (service.label)}
+              <span
+                class="hero-carousel-icon"
+                bind:this={heroIconRefs[index]}
+                title={service.label}
+                aria-hidden="true"
+              >
+                <span class="material-symbols-outlined">{service.icon}</span>
+                <span class="hero-carousel-highlight" bind:this={heroIconHighlightRefs[index]}>
+                  <span class="material-symbols-outlined">{service.icon}</span>
+                </span>
+              </span>
+            {/each}
+          </div>
+          <span class="inline-flex items-center gap-2 rounded-full border border-brand-border bg-white/80 px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-brand-red">
+            <span class="w-1.5 h-1.5 rounded-full bg-brand-orange" aria-hidden="true"></span>
+            Shared Hosting · Cloud VPS · Git Deploy
+          </span>
+          <h1 class="mt-5 text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]">
+            Infrastruktur Web<br class="hidden sm:block" />
+            <span class="text-brand-red">Siap Tumbuh</span> Bersama Bisnismu
           </h1>
           <p class="mt-6 text-base sm:text-lg text-neutral-secondary max-w-2xl mx-auto leading-relaxed">
-            Panel shared hosting modern buatan sendiri: hubungkan repository GitHub, kelola project dan env vars lewat Control Plane, lalu deploy secepat kilat tanpa ribet cPanel.
+            Kelola shared hosting dan Cloud VPS dari satu panel. Hubungkan repository Git, deploy aplikasi, dan pantau layanan tanpa repot mengurus server.
           </p>
 
           <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3.5">
@@ -269,93 +333,20 @@
               onclick={() => goPortal('projects')}
               class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm sm:text-base shadow-glow transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
             >
-              <span>{sspanelStore.user ? 'Buka Dashboard Project' : 'Deploy Proyek Pertama'}</span>
+              <span>{sspanelStore.user ? 'Buka Dashboard' : 'Mulai Deploy'}</span>
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
             </button>
             <a
-              href="#cara-kerja"
-              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 rounded-full bg-white hover:bg-neutral-subtle text-neutral-dark border border-neutral-border font-bold text-sm sm:text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+              href="#harga"
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 rounded-full bg-transparent hover:bg-white text-neutral-dark font-bold text-sm sm:text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
             >
-              <span>Lihat Cara Kerja</span>
+              <span>Lihat Paket</span>
+              <span class="material-symbols-outlined text-[19px]" aria-hidden="true">arrow_forward</span>
             </a>
           </div>
+          <p class="mt-5 text-xs font-medium text-neutral-secondary">Deploy dari Git · Hosting terkelola · VPS fleksibel</p>
         </div>
 
-        <!-- Interactive Live Deploy Simulator Card -->
-        <div class="mt-12 sm:mt-14 max-w-4xl mx-auto rounded-3xl bg-neutral-dark text-white border border-slate-800 shadow-2xl overflow-hidden">
-          <div class="px-5 sm:px-6 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-950/70">
-            <div class="flex items-center gap-2" aria-hidden="true">
-              <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span>
-              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-              <span class="ml-2 text-xs font-mono text-slate-300">sspanel-control-plane • deploy preview</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Pilih contoh framework">
-              {#each (Object.keys(FRAMEWORK_META) as Framework[]) as fw (fw)}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={previewFramework === fw}
-                  onclick={() => (previewFramework = fw)}
-                  class="px-3 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange {previewFramework === fw
-                    ? 'bg-brand-red text-white'
-                    : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'}"
-                >
-                  {FRAMEWORK_META[fw].label}
-                </button>
-              {/each}
-            </div>
-          </div>
-
-          <div class="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-5 gap-6 items-center">
-            <div class="md:col-span-3 font-mono text-xs sm:text-[13px] space-y-2.5 text-slate-200 leading-relaxed">
-              <div class="text-slate-400">$ git push origin main</div>
-              <div>
-                <span class="text-emerald-400">✓</span> Cloning <span class="text-white">{activeDemo.repo}</span>
-              </div>
-              <div>
-                <span class="text-emerald-400">✓</span> Framework resolved: <span class="text-brand-orange font-semibold">{previewFramework}</span>
-              </div>
-              <div>
-                <span class="text-emerald-400">✓</span> {activeDemo.command}
-              </div>
-              <div class="text-slate-300">{activeDemo.output}</div>
-              <div>
-                <span class="text-emerald-400">✓</span> Ready in <span class="text-white font-semibold tabular-nums">{activeDemo.duration}</span> — atomic swap complete
-              </div>
-            </div>
-
-            <div class="md:col-span-2 rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-3">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-slate-300">Status Deployment</span>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  READY
-                </span>
-              </div>
-              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-white break-all">
-                {activeDemo.url}
-              </div>
-              <button
-                type="button"
-                onclick={() => goPortal('projects')}
-                class="w-full py-2.5 rounded-xl bg-white text-neutral-dark hover:bg-neutral-muted text-xs font-bold transition-colors cursor-pointer"
-              >
-                Coba Deploy di Portal →
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Supported Stacks Strip -->
-        <div class="mt-10 pt-8 border-t border-neutral-border flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs font-semibold text-neutral-secondary">
-          <span>Mendukung deployment langsung untuk:</span>
-          <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark">Next.js Export</span>
-          <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark">Vite &amp; React</span>
-          <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark">Svelte / SvelteKit</span>
-          <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark">Go + Static</span>
-          <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark">HTML / CSS / JS</span>
-        </div>
       </div>
     </section>
 
@@ -419,7 +410,6 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div class="eco-card-v2 p-7">
-            <div class="eco-card-gradient"></div>
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Git Push CI/CD Otomatis</h3>
@@ -432,7 +422,6 @@
           </div>
 
           <div class="eco-card-v2 p-7">
-            <div class="eco-card-gradient"></div>
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Smart Worker Scheduler</h3>
@@ -445,7 +434,6 @@
           </div>
 
           <div class="eco-card-v2 p-7">
-            <div class="eco-card-gradient"></div>
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Isolasi Env Vars &amp; Secret Redaction</h3>
@@ -458,7 +446,6 @@
           </div>
 
           <div class="eco-card-v2 p-7">
-            <div class="eco-card-gradient"></div>
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Path &amp; Subdomain Routing Instan</h3>
@@ -714,3 +701,75 @@
     </div>
   </footer>
 </div>
+
+<style>
+  .hero-section {
+    background-color: #fff5ec;
+  }
+
+  .hero-orbit {
+    position: absolute;
+    z-index: 0;
+    left: 50%;
+    top: 3.5rem;
+    aspect-ratio: 1;
+    border: 1px solid rgba(90, 1, 4, 0.2);
+    border-radius: 9999px;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .hero-orbit-outer {
+    width: min(94vw, 72rem);
+  }
+
+  .hero-orbit-inner {
+    top: 7rem;
+    width: min(68vw, 52rem);
+    background-color: rgba(253, 149, 3, 0.09);
+  }
+
+  .hero-icon-stage {
+    position: relative;
+    width: min(100%, 28.75rem);
+    height: 6.5rem;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .hero-carousel-icon {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    width: 4.5rem;
+    height: 4.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(90, 1, 4, 0.2);
+    border-radius: 9999px;
+    background-color: #fde9d6;
+    color: #5a0104;
+    font-size: 1.75rem;
+    line-height: 1;
+    box-shadow: 0 4px 12px rgba(45, 41, 40, 0.08);
+    will-change: transform;
+    transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+  }
+
+  .hero-carousel-highlight {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #fd9503;
+    border-radius: inherit;
+    background-color: #5a0104;
+    color: #fde9d6;
+    opacity: 0;
+    box-shadow: 0 8px 20px rgba(90, 1, 4, 0.2);
+    transition: opacity 0.16s ease-out;
+  }
+
+</style>

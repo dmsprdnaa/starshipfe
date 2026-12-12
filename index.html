@@ -17,23 +17,29 @@
       theme: {
         extend: {
           colors: {
+            white: "#FDE9D6",
+            black: "#2D2928",
+            red: { 50: "#FDE9D6", 100: "#F8D5C1", 200: "#EFB5A3", 300: "#EA8075", 400: "#FE3636", 500: "#FE0102", 600: "#E60001", 700: "#A90003", 800: "#760003", 900: "#5A0104", 950: "#3B0002" },
+            orange: { 50: "#FFF5EC", 100: "#FDE9D6", 200: "#F8D5B8", 300: "#F4BC78", 400: "#F6A334", 500: "#FD9503", 600: "#DF7F00", 700: "#A95F08", 800: "#704516", 900: "#493B38", 950: "#2D2928" },
+            amber: { 50: "#FFF5EC", 100: "#FDE9D6", 200: "#F8D5B8", 300: "#F4BC78", 400: "#F6A334", 500: "#FD9503", 600: "#DF7F00", 700: "#A95F08", 800: "#704516", 900: "#493B38", 950: "#2D2928" },
+            slate: { 50: "#FFF9F4", 100: "#FDE9D6", 200: "#EED4C4", 300: "#C8AFA1", 400: "#9C8276", 500: "#75615A", 600: "#604D47", 700: "#493B38", 800: "#3B302E", 900: "#2D2928", 950: "#211E1D" },
             brand: {
-              red: "#FF0800",
-              "red-hover": "#E00700",
-              orange: "#FC6600",
-              "orange-subtle": "#FFF5F0",
-              "red-subtle": "#FEF2F2",
-              border: "#FED7AA"
+              red: "#FE0102",
+              "red-hover": "#D90001",
+              orange: "#FD9503",
+              "orange-subtle": "#FDE9D6",
+              "red-subtle": "#FDE9D6",
+              border: "#E7BFA6"
             },
             neutral: {
-              surface: "#FFFFFF",
-              subtle: "#F8FAFC",
-              muted: "#F1F5F9",
-              border: "#E2E8F0",
-              dark: "#0A0F1D",
-              "dark-card": "#111827",
-              body: "#334155",
-              secondary: "#475569"
+              surface: "#FDE9D6",
+              subtle: "#FFF5EC",
+              muted: "#F5D8C4",
+              border: "#E7BFA6",
+              dark: "#2D2928",
+              "dark-card": "#3B302E",
+              body: "#493B38",
+              secondary: "#75615A"
             }
           },
           fontFamily: {
@@ -43,14 +49,14 @@
           boxShadow: {
             subtle: "0 1px 3px 0 rgba(10, 15, 29, 0.05), 0 1px 2px -1px rgba(10, 15, 29, 0.04)",
             card: "0 8px 24px -6px rgba(10, 15, 29, 0.07), 0 2px 6px -2px rgba(10, 15, 29, 0.04)",
-            glow: "0 12px 28px -6px rgba(255, 8, 0, 0.22)"
+            glow: "0 12px 28px -6px rgba(254, 1, 2, 0.22)"
           }
         }
       }
     };
   </script>
 </head>
-<body class="bg-white font-sans text-neutral-body antialiased selection:bg-brand-red selection:text-white">
+<body class="bg-neutral-surface font-sans text-neutral-body antialiased selection:bg-brand-red selection:text-white">
   <div id="app"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -7,7 +7,7 @@
 
   body {
     overscroll-behavior: none;
-    caret-color: #FF0800;
+    caret-color: #FE0102;
   }
 
   a {
@@ -22,28 +22,28 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #F8FAFC;
+  background: #FFF5EC;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #E7BFA6;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94A3B8;
+  background: #FD9503;
 }
 
 .terminal-scroll::-webkit-scrollbar-track {
-  background: #0A0F1D;
+  background: #2D2928;
 }
 
 .terminal-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #493B38;
 }
 
 .terminal-scroll::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #75615A;
 }
 
 .tabular-nums {
@@ -54,8 +54,8 @@
 .eco-card-v2 {
   position: relative;
   border-radius: 1.5rem;
-  background-color: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  background-color: #FDE9D6;
+  border: 1px solid #E7BFA6;
   box-shadow: 0 4px 20px -2px rgba(10, 15, 29, 0.04);
   overflow: hidden;
   height: 100%;
@@ -70,30 +70,10 @@
 
 .eco-card-v2:hover {
   transform: translateY(-3px);
-  border-color: rgba(252, 102, 0, 0.45);
+  border-color: rgba(253, 149, 3, 0.65);
   box-shadow:
-    0 20px 40px -12px rgba(252, 102, 0, 0.14),
-    0 6px 14px -4px rgba(10, 15, 29, 0.05);
-}
-
-.eco-card-gradient {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    circle at 88% 85%,
-    rgba(254, 215, 170, 0.65) 0%,
-    rgba(255, 237, 213, 0.38) 34%,
-    rgba(255, 247, 237, 0.14) 58%,
-    transparent 76%
-  );
-  opacity: 0;
-  transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: none;
-  z-index: 1;
-}
-
-.eco-card-v2:hover .eco-card-gradient {
-  opacity: 1;
+    0 20px 40px -12px rgba(253, 149, 3, 0.14),
+    0 6px 14px -4px rgba(45, 41, 40, 0.08);
 }
 
 .eco-img-static {

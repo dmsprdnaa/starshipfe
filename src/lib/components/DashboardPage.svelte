@@ -186,7 +186,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="min-h-screen bg-[#FCFCFD] text-neutral-dark flex">
+<div class="min-h-screen bg-neutral-subtle text-neutral-dark flex">
   {#if isMobileSidebarOpen}
     <button
       type="button"
@@ -211,7 +211,7 @@
           title="Kembali ke Beranda SSPanel"
           aria-label="Kembali ke Beranda SSPanel"
         >
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-red to-brand-orange flex items-center justify-center shadow-sm flex-shrink-0">
+          <div class="w-9 h-9 rounded-xl bg-brand-red flex items-center justify-center shadow-sm flex-shrink-0">
             <svg class="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2.5C12 2.5 7.5 6 7.5 12C7.5 14.5 8.5 17 9.5 18.5L7 21.5H10L12 19L14 21.5H17L14.5 18.5C15.5 17 16.5 14.5 16.5 12C16.5 6 12 2.5 12 2.5ZM12 10.5C11.17 10.5 10.5 9.83 10.5 9C10.5 8.17 11.17 7.5 12 7.5C12.83 7.5 13.5 8.17 13.5 9C13.5 9.83 12.83 10.5 12 10.5Z" />
             </svg>
