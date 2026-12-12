@@ -91,9 +91,25 @@
 /* ===== Floating Navbar & Smooth Reveals ===== */
 .floating-nav-enter {
   transition:
-    transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.22s ease-out;
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease-out;
   will-change: transform, opacity;
+}
+
+.floating-nav-enter.nav-visible {
+  transform: translateY(0);
+  opacity: 1;
+  transition:
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease-out 0.12s;
+}
+
+.floating-nav-enter.nav-hidden {
+  transform: translateY(-110%);
+  opacity: 0;
+  transition:
+    opacity 0.22s ease-in,
+    transform 0.62s cubic-bezier(0.4, 0, 0.2, 1) 0.12s;
 }
 
 @keyframes panelEnter {

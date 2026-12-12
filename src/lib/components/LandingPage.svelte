@@ -34,6 +34,7 @@
   let heroIconStage: HTMLDivElement | null = null;
   let heroOrbitOuter: HTMLDivElement | null = null;
   let heroOrbitInner: HTMLDivElement | null = null;
+  let heroOrbitThird: HTMLDivElement | null = null;
   let heroIconRefs: HTMLSpanElement[] = [];
   let heroIconHighlightRefs: HTMLSpanElement[] = [];
   let isHeroIconHovered = false;
@@ -80,6 +81,13 @@
         const driftY = Math.cos(time * orbitSpeed * 0.82 + Math.PI / 2) * orbitAmplitude * 0.5;
         const scale = 1 + innerWave * 0.055;
         heroOrbitInner.style.transform = `translate(calc(-50% + ${driftX}px), ${driftY}px) scale(${scale})`;
+      }
+      if (heroOrbitThird) {
+        const thirdWave = Math.sin(time * orbitSpeed * 0.64 + Math.PI);
+        const driftX = thirdWave * orbitAmplitude * 0.42;
+        const driftY = Math.cos(time * orbitSpeed * 0.64 + Math.PI) * orbitAmplitude * 0.36;
+        const scale = 1 + thirdWave * 0.04;
+        heroOrbitThird.style.transform = `translate(calc(-50% + ${driftX}px), ${driftY}px) scale(${scale})`;
       }
 
       const stageWidth = heroIconStage?.clientWidth ?? 460;
@@ -155,7 +163,7 @@
     if (scrollTimeout) window.clearTimeout(scrollTimeout);
     scrollTimeout = window.setTimeout(() => {
       isNavbarVisible = true;
-    }, 280);
+    }, 600);
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -177,8 +185,8 @@
   <!-- Floating Navbar -->
   <header
     class="fixed left-0 right-0 top-4 sm:top-5 z-50 px-4 sm:px-6 floating-nav-enter {isNavbarVisible || isMobileNavOpen
-      ? 'translate-y-0 opacity-100'
-      : '-translate-y-24 opacity-0 pointer-events-none'}"
+      ? 'nav-visible'
+      : 'nav-hidden pointer-events-none'}"
   >
     <div
       class="max-w-7xl mx-auto bg-white/95 backdrop-blur-md border border-neutral-border shadow-lg shadow-neutral-dark/5 rounded-full px-5 sm:px-7 py-2.5 sm:py-3 flex items-center justify-between gap-4"
@@ -288,6 +296,7 @@
     <section id="top" class="hero-section relative isolate overflow-hidden pt-28 sm:pt-32 lg:pt-36 pb-14 lg:pb-20 bg-neutral-subtle">
       <div class="hero-orbit hero-orbit-outer" bind:this={heroOrbitOuter} aria-hidden="true"></div>
       <div class="hero-orbit hero-orbit-inner" bind:this={heroOrbitInner} aria-hidden="true"></div>
+      <div class="hero-orbit hero-orbit-third" bind:this={heroOrbitThird} aria-hidden="true"></div>
 
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-4xl mx-auto text-center">
@@ -351,7 +360,7 @@
     </section>
 
     <!-- 3-STEP WORKFLOW -->
-    <section id="cara-kerja" class="py-14 lg:py-20 bg-neutral-subtle border-y border-neutral-border">
+    <section id="cara-kerja" class="py-14 lg:py-20 bg-neutral-subtle">
       <div class="max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-2xl">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
@@ -362,8 +371,8 @@
           </p>
         </div>
 
-        <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+        <div class="workflow-steps mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
             <div class="w-11 h-11 rounded-2xl bg-brand-red-subtle text-brand-red flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
             </div>
@@ -373,7 +382,7 @@
             </p>
           </div>
 
-          <div class="rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
             <div class="w-11 h-11 rounded-2xl bg-brand-orange-subtle text-brand-orange flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
             </div>
@@ -383,8 +392,8 @@
             </p>
           </div>
 
-          <div class="rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-transparent text-brand-orange flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
@@ -397,8 +406,8 @@
     </section>
 
     <!-- ECOSYSTEM FEATURES -->
-    <section id="fitur" class="py-14 lg:py-20 bg-white">
-      <div class="max-w-6xl mx-auto px-6 lg:px-10">
+    <section id="fitur" class="section-features relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+      <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-2xl mb-10">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
             Infrastruktur Ringan yang Siap Skala
@@ -408,8 +417,8 @@
           </p>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div class="eco-card-v2 p-7">
+        <div class="feature-grid grid grid-cols-1 md:grid-cols-12 gap-6">
+          <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Git Push CI/CD Otomatis</h3>
@@ -421,7 +430,7 @@
             </div>
           </div>
 
-          <div class="eco-card-v2 p-7">
+          <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Smart Worker Scheduler</h3>
@@ -433,7 +442,7 @@
             </div>
           </div>
 
-          <div class="eco-card-v2 p-7">
+          <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Isolasi Env Vars &amp; Secret Redaction</h3>
@@ -445,7 +454,7 @@
             </div>
           </div>
 
-          <div class="eco-card-v2 p-7">
+          <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Path &amp; Subdomain Routing Instan</h3>
@@ -461,8 +470,8 @@
     </section>
 
     <!-- PRICING (Paket SSPanel: Pemula, Menengah, VPS) -->
-    <section id="harga" class="py-14 lg:py-20 bg-neutral-subtle border-y border-neutral-border">
-      <div class="max-w-6xl mx-auto px-6 lg:px-10">
+    <section id="harga" class="section-pricing relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+      <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="text-center max-w-2xl mx-auto">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
             Paket Shared Hosting &amp; Cloud VPS SSPanel
@@ -475,7 +484,7 @@
         <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
           {#each sspanelStore.hostingPackages as pkg (pkg.id)}
             <div
-              class="rounded-3xl bg-white p-7 flex flex-col justify-between relative {pkg.popular
+              class="pricing-card rounded-3xl bg-white p-7 flex flex-col justify-between relative {pkg.popular
                 ? 'border-2 border-brand-red shadow-card'
                 : 'border border-neutral-border shadow-subtle'}"
             >
@@ -543,7 +552,7 @@
         </div>
 
         <!-- Paket Cloud VPS (Proxmox KVM) -->
-        <div class="mt-16 pt-12 border-t border-neutral-border">
+        <div class="vps-subsection mt-16 pt-12">
           <div class="text-center max-w-2xl mx-auto">
             <h2 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
               Butuh Server Dedicated? Pilih Paket Cloud VPS
@@ -616,8 +625,8 @@
     </section>
 
     <!-- FAQ -->
-    <section id="faq" class="py-14 lg:py-20 bg-white">
-      <div class="max-w-3xl mx-auto px-6 lg:px-10">
+    <section id="faq" class="section-faq relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+      <div class="relative z-10 max-w-3xl mx-auto px-6 lg:px-10">
         <div class="text-center mb-10">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
             Pertanyaan yang Sering Diajukan
@@ -629,8 +638,8 @@
 
         <div class="space-y-3.5">
           {#each faqs as item, idx (item.q)}
-            <div
-              class="rounded-2xl border transition-colors {openFaq === idx
+              <div
+              class="faq-item rounded-2xl border transition-colors {openFaq === idx
                 ? 'border-brand-red/40 bg-white shadow-subtle'
                 : 'border-neutral-border bg-neutral-subtle/60 hover:bg-white'}"
             >
@@ -664,8 +673,8 @@
     </section>
 
     <!-- BOTTOM CTA -->
-    <section class="py-12 px-6 lg:px-10 bg-white">
-      <div class="max-w-6xl mx-auto rounded-[2rem] bg-neutral-dark text-white p-8 sm:p-12 flex flex-col lg:flex-row items-center justify-between gap-8 shadow-2xl border border-slate-800">
+    <section class="section-cta py-12 px-6 lg:px-10 mt-10">
+      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
         <div class="max-w-xl text-center lg:text-left">
           <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
             Siap Publish Website Pertamamu Hari Ini?
@@ -687,7 +696,7 @@
     </section>
   </main>
 
-  <footer class="border-t border-neutral-border bg-neutral-subtle py-10">
+  <footer class="section-footer border-t border-neutral-border bg-neutral-subtle py-10">
     <div class="max-w-6xl mx-auto px-6 lg:px-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-secondary">
       <div class="flex items-center gap-2 font-bold text-neutral-dark">
         <span>SSPanel.</span>
@@ -727,6 +736,12 @@
     top: 7rem;
     width: min(68vw, 52rem);
     background-color: rgba(253, 149, 3, 0.09);
+  }
+
+  .hero-orbit-third {
+    top: 1rem;
+    width: min(130vw, 92rem);
+    border-color: rgba(253, 149, 3, 0.16);
   }
 
   .hero-icon-stage {
@@ -770,6 +785,133 @@
     opacity: 0;
     box-shadow: 0 8px 20px rgba(90, 1, 4, 0.2);
     transition: opacity 0.16s ease-out;
+  }
+
+  .section-features::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 5.5rem;
+    border-radius: 0 0 50% 50%;
+    background-color: #fff5ec;
+    content: '';
+    pointer-events: none;
+  }
+
+  .section-features {
+    background-color: #fde9d6;
+  }
+
+  .section-pricing::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4.5rem;
+    background-color: #fde9d6;
+    clip-path: polygon(0 0, 100% 0, 100% 35%, 0 100%);
+    content: '';
+    pointer-events: none;
+  }
+
+  .section-pricing {
+    background-color: #f5d8c4;
+  }
+
+  .section-faq::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4.5rem;
+    background-color: #f5d8c4;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 35%);
+    content: '';
+    pointer-events: none;
+  }
+
+  .section-faq {
+    background-color: #fff5ec;
+  }
+
+  .section-cta {
+    position: relative;
+    overflow: hidden;
+    border-radius: 4rem 4rem 0 0;
+    background-color: #2d2928;
+  }
+
+  .section-cta::before {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: min(30%, 16rem);
+    height: 0.25rem;
+    border-radius: 0 0 9999px 9999px;
+    background-color: #fd9503;
+    content: '';
+    transform: translateX(-50%);
+  }
+
+  .workflow-card {
+    position: relative;
+    border-top: 3px solid rgba(253, 149, 3, 0.75);
+  }
+
+  .feature-card {
+    min-width: 0;
+  }
+
+  .pricing-card {
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .pricing-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 18px 36px -18px rgba(90, 1, 4, 0.26);
+  }
+
+  .vps-subsection {
+    border-top: 1px dashed rgba(90, 1, 4, 0.24);
+  }
+
+  .faq-item {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .section-footer {
+    border-top: 4px solid #5a0104;
+  }
+
+  .section-footer a {
+    transition: color 0.2s ease;
+  }
+
+  @media (min-width: 768px) {
+    .feature-card:nth-child(1),
+    .feature-card:nth-child(4) {
+      grid-column: span 7 / span 7;
+    }
+
+    .feature-card:nth-child(2),
+    .feature-card:nth-child(3) {
+      grid-column: span 5 / span 5;
+    }
+
+    .workflow-card:nth-child(2) {
+      transform: translateY(1.25rem);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .feature-card {
+      grid-column: span 1 / span 1;
+    }
+
+    .section-cta {
+      border-radius: 2.25rem 2.25rem 0 0;
+    }
   }
 
 </style>
