@@ -342,8 +342,8 @@
               </span>
             {/each}
           </div>
-          <span class="inline-flex items-center gap-2 rounded-full border border-brand-border bg-white/80 px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-brand-red">
-            <span class="w-1.5 h-1.5 rounded-full bg-brand-orange" aria-hidden="true"></span>
+          <span class="inline-flex items-center gap-2 rounded-full border border-brand-border bg-white/90 px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-brand-red">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
             Shared Hosting · Cloud VPS · Git Deploy
           </span>
           <h1 class="mt-5 text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]">
@@ -378,7 +378,7 @@
 
       <div class="pointer-events-none absolute -bottom-px inset-x-0 z-10" aria-hidden="true">
         <svg viewBox="0 0 1440 68" preserveAspectRatio="none" class="w-full h-12 sm:h-16 block">
-          <path d="M0,64 Q720,0 1440,64 L1440,68 L0,68 Z" fill="#FDE9D6" />
+          <path d="M0,64 Q720,0 1440,64 L1440,68 L0,68 Z" fill="#F1F0FF" />
         </svg>
       </div>
     </section>
@@ -396,8 +396,8 @@
         </div>
 
         <div class="workflow-steps mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#FE0102]/10 text-brand-red flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">1. Hubungkan GitHub atau URL Repo</h3>
@@ -406,8 +406,8 @@
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#FD9503]/15 text-brand-orange flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#EC4899]/12 text-[#EC4899] flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">2. Atur Framework &amp; Env Vars</h3>
@@ -416,8 +416,8 @@
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#5A0104]/10 text-[#5A0104] flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#22D3EE]/15 text-[#0891B2] flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
@@ -433,10 +433,10 @@
     <section id="fitur" class="section-features relative pt-28 pb-14 lg:pt-32 lg:pb-20">
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-2xl mb-10">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-[#FDE9D6] tracking-tight">
+          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
             Infrastruktur Ringan yang Siap Skala
           </h2>
-          <p class="mt-3 text-base text-[#FDE9D6]/80 leading-relaxed">
+          <p class="mt-3 text-base text-neutral-secondary leading-relaxed">
             Didesain sebagai panel mandiri (bukan cPanel) untuk deployment web &amp; backend cepat di atas worker cluster yang transparan.
           </p>
         </div>
@@ -521,9 +521,9 @@
                 <div class="flex items-center justify-between gap-2">
                   <h3 class="text-lg font-extrabold text-neutral-dark">{pkg.name}</h3>
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold {pkg.category === 'vps'
-                    ? 'bg-[#FD9503]/15 border border-[#FD9503]/40 text-[#A95F08]'
+                    ? 'bg-[#22D3EE]/15 border border-[#22D3EE]/45 text-[#0E7490]'
                     : pkg.popular
-                      ? 'bg-[#FE0102]/10 text-brand-red'
+                      ? 'bg-[#7C3AED]/10 text-brand-red'
                       : 'bg-neutral-subtle border border-neutral-border text-neutral-secondary'}">
                     {pkg.category === 'vps' ? 'KVM Root' : 'Shared'}
                   </span>
@@ -567,7 +567,7 @@
                 onclick={() => goPortal(pkg.category === 'vps' ? 'vps' : 'projects')}
                 class="mt-8 w-full py-3 rounded-full font-bold text-sm transition-colors cursor-pointer {pkg.popular
                   ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-md shadow-brand-red/20'
-                  : 'bg-[#5A0104] hover:bg-brand-red text-white'}"
+                  : 'bg-[#0A0A12] hover:bg-brand-red text-white'}"
               >
                 {pkg.category === 'vps' ? 'Tambah VM & Bayar Nanti' : `Pilih ${pkg.name}`}
               </button>
@@ -637,7 +637,7 @@
                   onclick={() => goPortal('vps')}
                   class="mt-6 w-full py-2.5 rounded-full text-xs font-bold transition-colors cursor-pointer {vps.popular
                     ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-sm'
-                    : 'bg-[#5A0104] hover:bg-brand-red text-white'}"
+                    : 'bg-[#0A0A12] hover:bg-brand-red text-white'}"
                 >
                   Beli {vps.name}
                 </button>
@@ -664,8 +664,8 @@
           {#each faqs as item, idx (item.q)}
               <div
               class="faq-item rounded-2xl border transition-colors {openFaq === idx
-                ? 'border-[#FD9503] bg-neutral-subtle shadow-subtle'
-                : 'border-neutral-border bg-neutral-subtle/75 hover:bg-neutral-subtle'}"
+                ? 'border-[#EC4899] bg-white shadow-subtle'
+                : 'border-neutral-border bg-white/75 hover:bg-white'}"
             >
               <button
                 type="button"
@@ -697,27 +697,29 @@
     </section>
 
     <!-- BOTTOM CTA -->
-    <section class="section-cta py-12 px-6 lg:px-10 mt-10">
-      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-[#FDE9D6]">
-        <div class="max-w-xl text-center lg:text-left">
-          <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-            Siap Publish Website Pertamamu Hari Ini?
-          </h2>
-          <p class="mt-3 text-sm sm:text-base text-[#FDE9D6]/80 leading-relaxed">
-            Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
-          </p>
+    <div class="bg-neutral-subtle pt-10">
+      <section class="section-cta py-12 px-6 lg:px-10">
+        <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
+          <div class="max-w-xl text-center lg:text-left">
+            <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+              Siap Publish Website Pertamamu Hari Ini?
+            </h2>
+            <p class="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
+              Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
+            </p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+            <button
+              type="button"
+              onclick={() => goPortal('projects')}
+              class="px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm shadow-glow transition-colors cursor-pointer"
+            >
+              {sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}
+            </button>
+          </div>
         </div>
-        <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <button
-            type="button"
-            onclick={() => goPortal('projects')}
-            class="px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm shadow-glow transition-colors cursor-pointer"
-          >
-            {sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}
-          </button>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
   <footer class="section-footer border-t border-neutral-border bg-neutral-subtle py-10">
@@ -737,7 +739,7 @@
 
 <style>
   .hero-section {
-    background-color: #fff5ec;
+    background-color: #f8fafc;
   }
 
   .hero-orbit {
@@ -746,7 +748,7 @@
     left: 50%;
     top: 3.5rem;
     aspect-ratio: 1;
-    border: 1px solid rgba(90, 1, 4, 0.2);
+    border: 1px solid rgba(124, 58, 237, 0.18);
     border-radius: 9999px;
     transform: translateX(-50%);
     pointer-events: none;
@@ -759,13 +761,13 @@
   .hero-orbit-inner {
     top: 7rem;
     width: min(68vw, 52rem);
-    background-color: rgba(253, 149, 3, 0.09);
+    background-color: rgba(34, 211, 238, 0.09);
   }
 
   .hero-orbit-third {
     top: 1rem;
     width: min(130vw, 92rem);
-    border-color: rgba(253, 149, 3, 0.16);
+    border-color: rgba(236, 72, 153, 0.18);
   }
 
   .hero-icon-stage {
@@ -785,13 +787,13 @@
     height: 4.5rem;
     align-items: center;
     justify-content: center;
-    border: 1px solid rgba(90, 1, 4, 0.2);
+    border: 1px solid rgba(124, 58, 237, 0.22);
     border-radius: 9999px;
-    background-color: #fde9d6;
-    color: #5a0104;
+    background-color: #ffffff;
+    color: #0a0a12;
     font-size: 1.75rem;
     line-height: 1;
-    box-shadow: 0 4px 12px rgba(45, 41, 40, 0.08);
+    box-shadow: 0 4px 12px rgba(10, 10, 18, 0.08);
     will-change: transform;
     transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
   }
@@ -802,12 +804,12 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px solid #fd9503;
+    border: 2px solid #22d3ee;
     border-radius: inherit;
-    background-color: #5a0104;
-    color: #fde9d6;
+    background-color: #0a0a12;
+    color: #22d3ee;
     opacity: 0;
-    box-shadow: 0 8px 20px rgba(90, 1, 4, 0.2);
+    box-shadow: 0 8px 24px rgba(124, 58, 237, 0.28);
     transition: opacity 0.16s ease-out;
   }
 
@@ -818,13 +820,13 @@
     width: 100%;
     height: 5.5rem;
     border-radius: 0 0 50% 50%;
-    background-color: #fde9d6;
+    background-color: #f1f0ff;
     content: '';
     pointer-events: none;
   }
 
   .section-features {
-    background-color: #5a0104;
+    background-color: #f8fafc;
   }
 
   .section-pricing::before {
@@ -833,14 +835,14 @@
     left: 0;
     width: 100%;
     height: 4.5rem;
-    background-color: #5a0104;
+    background-color: #f8fafc;
     clip-path: polygon(0 0, 100% 0, 100% 35%, 0 100%);
     content: '';
     pointer-events: none;
   }
 
   .section-pricing {
-    background-color: #fff5ec;
+    background-color: #f1f0ff;
   }
 
   .section-faq::before {
@@ -849,21 +851,21 @@
     left: 0;
     width: 100%;
     height: 4.5rem;
-    background-color: #fff5ec;
+    background-color: #f1f0ff;
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 35%);
     content: '';
     pointer-events: none;
   }
 
   .section-faq {
-    background-color: #fde9d6;
+    background-color: #f8fafc;
   }
 
   .section-cta {
     position: relative;
     overflow: hidden;
     border-radius: 4rem 4rem 0 0;
-    background-color: #5a0104;
+    background-color: #0a0a12;
   }
 
   .section-cta::before {
@@ -873,14 +875,14 @@
     width: min(30%, 16rem);
     height: 0.25rem;
     border-radius: 0 0 9999px 9999px;
-    background-color: #fd9503;
+    background-color: #22d3ee;
     content: '';
     transform: translateX(-50%);
   }
 
   .workflow-card {
     position: relative;
-    border-top: 3px solid rgba(253, 149, 3, 0.75);
+    border-top: 3px solid rgba(34, 211, 238, 0.85);
   }
 
   .feature-card {
@@ -893,11 +895,11 @@
 
   .pricing-card:hover {
     transform: translateY(-5px);
-    box-shadow: 0 18px 36px -18px rgba(90, 1, 4, 0.26);
+    box-shadow: 0 18px 36px -18px rgba(124, 58, 237, 0.28);
   }
 
   .vps-subsection {
-    border-top: 1px dashed rgba(90, 1, 4, 0.24);
+    border-top: 1px dashed rgba(124, 58, 237, 0.25);
   }
 
   .faq-item {
@@ -905,7 +907,7 @@
   }
 
   .section-footer {
-    border-top: 4px solid #5a0104;
+    border-top: 4px solid #7c3aed;
   }
 
   .section-footer a {
