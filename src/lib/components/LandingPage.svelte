@@ -10,10 +10,18 @@
   } = $props();
 
   onMount(() => {
+    lastScrollY = window.scrollY;
     void Promise.allSettled([
       sspanelStore.refreshVPSPlans(),
       sspanelStore.refreshPackages()
     ]);
+
+    return () => {
+      if (scrollTimeout) {
+        window.clearTimeout(scrollTimeout);
+        scrollTimeout = null;
+      }
+    };
   });
 
   let isNavbarVisible = $state(true);
@@ -150,20 +158,30 @@
   function handleScroll() {
     if (typeof window === 'undefined' || isMobileNavOpen) return;
     const y = window.scrollY;
+
     if (y < 40 || y < lastScrollY - 6) {
       isNavbarVisible = true;
-      if (scrollTimeout) window.clearTimeout(scrollTimeout);
+      if (scrollTimeout) {
+        window.clearTimeout(scrollTimeout);
+        scrollTimeout = null;
+      }
       lastScrollY = y;
       return;
     }
+
     if (y > lastScrollY + 6) {
       isNavbarVisible = false;
     }
+
     lastScrollY = y;
-    if (scrollTimeout) window.clearTimeout(scrollTimeout);
-    scrollTimeout = window.setTimeout(() => {
-      isNavbarVisible = true;
-    }, 600);
+
+    if (!isNavbarVisible) {
+      if (scrollTimeout) window.clearTimeout(scrollTimeout);
+      scrollTimeout = window.setTimeout(() => {
+        isNavbarVisible = true;
+        scrollTimeout = null;
+      }, 420);
+    }
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -293,7 +311,7 @@
 
   <main class="flex-1 {isMobileNavOpen ? 'pointer-events-none' : ''}" inert={isMobileNavOpen}>
     <!-- HERO -->
-    <section id="top" class="hero-section relative isolate overflow-hidden pt-28 sm:pt-32 lg:pt-36 pb-14 lg:pb-20 bg-neutral-subtle">
+    <section id="top" class="hero-section relative isolate overflow-hidden pt-28 sm:pt-32 lg:pt-36 pb-24 lg:pb-28 bg-neutral-subtle">
       <div class="hero-orbit hero-orbit-outer" bind:this={heroOrbitOuter} aria-hidden="true"></div>
       <div class="hero-orbit hero-orbit-inner" bind:this={heroOrbitInner} aria-hidden="true"></div>
       <div class="hero-orbit hero-orbit-third" bind:this={heroOrbitThird} aria-hidden="true"></div>
@@ -357,11 +375,17 @@
         </div>
 
       </div>
+
+      <div class="pointer-events-none absolute -bottom-px inset-x-0 z-10" aria-hidden="true">
+        <svg viewBox="0 0 1440 68" preserveAspectRatio="none" class="w-full h-12 sm:h-16 block">
+          <path d="M0,64 Q720,0 1440,64 L1440,68 L0,68 Z" fill="#FDE9D6" />
+        </svg>
+      </div>
     </section>
 
     <!-- 3-STEP WORKFLOW -->
-    <section id="cara-kerja" class="py-14 lg:py-20 bg-neutral-subtle">
-      <div class="max-w-6xl mx-auto px-6 lg:px-10">
+    <section id="cara-kerja" class="relative pt-8 sm:pt-10 pb-14 lg:pt-12 lg:pb-20 bg-neutral-surface">
+      <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-2xl">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
             Dari Repository ke Live URL dalam 3 Langkah
@@ -372,8 +396,8 @@
         </div>
 
         <div class="workflow-steps mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-brand-red-subtle text-brand-red flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#FE0102]/10 text-brand-red flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">1. Hubungkan GitHub atau URL Repo</h3>
@@ -382,8 +406,8 @@
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-brand-orange-subtle text-brand-orange flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#FD9503]/15 text-brand-orange flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">2. Atur Framework &amp; Env Vars</h3>
@@ -392,8 +416,8 @@
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-transparent text-brand-orange flex items-center justify-center mb-5">
+          <div class="workflow-card rounded-3xl bg-neutral-subtle border border-neutral-border p-7 shadow-subtle">
+            <div class="w-11 h-11 rounded-2xl bg-[#5A0104]/10 text-[#5A0104] flex items-center justify-center mb-5">
               <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
@@ -409,10 +433,10 @@
     <section id="fitur" class="section-features relative pt-28 pb-14 lg:pt-32 lg:pb-20">
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="max-w-2xl mb-10">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
+          <h2 class="text-3xl sm:text-4xl font-extrabold text-[#FDE9D6] tracking-tight">
             Infrastruktur Ringan yang Siap Skala
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary leading-relaxed">
+          <p class="mt-3 text-base text-[#FDE9D6]/80 leading-relaxed">
             Didesain sebagai panel mandiri (bukan cPanel) untuk deployment web &amp; backend cepat di atas worker cluster yang transparan.
           </p>
         </div>
@@ -497,9 +521,9 @@
                 <div class="flex items-center justify-between gap-2">
                   <h3 class="text-lg font-extrabold text-neutral-dark">{pkg.name}</h3>
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold {pkg.category === 'vps'
-                    ? 'bg-brand-orange-subtle text-brand-orange'
+                    ? 'bg-[#FD9503]/15 border border-[#FD9503]/40 text-[#A95F08]'
                     : pkg.popular
-                      ? 'bg-brand-red-subtle text-brand-red'
+                      ? 'bg-[#FE0102]/10 text-brand-red'
                       : 'bg-neutral-subtle border border-neutral-border text-neutral-secondary'}">
                     {pkg.category === 'vps' ? 'KVM Root' : 'Shared'}
                   </span>
@@ -543,7 +567,7 @@
                 onclick={() => goPortal(pkg.category === 'vps' ? 'vps' : 'projects')}
                 class="mt-8 w-full py-3 rounded-full font-bold text-sm transition-colors cursor-pointer {pkg.popular
                   ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-md shadow-brand-red/20'
-                  : 'bg-neutral-dark hover:bg-brand-red text-white'}"
+                  : 'bg-[#5A0104] hover:bg-brand-red text-white'}"
               >
                 {pkg.category === 'vps' ? 'Tambah VM & Bayar Nanti' : `Pilih ${pkg.name}`}
               </button>
@@ -613,7 +637,7 @@
                   onclick={() => goPortal('vps')}
                   class="mt-6 w-full py-2.5 rounded-full text-xs font-bold transition-colors cursor-pointer {vps.popular
                     ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-sm'
-                    : 'bg-neutral-dark hover:bg-brand-red text-white'}"
+                    : 'bg-[#5A0104] hover:bg-brand-red text-white'}"
                 >
                   Beli {vps.name}
                 </button>
@@ -640,8 +664,8 @@
           {#each faqs as item, idx (item.q)}
               <div
               class="faq-item rounded-2xl border transition-colors {openFaq === idx
-                ? 'border-brand-red/40 bg-white shadow-subtle'
-                : 'border-neutral-border bg-neutral-subtle/60 hover:bg-white'}"
+                ? 'border-[#FD9503] bg-neutral-subtle shadow-subtle'
+                : 'border-neutral-border bg-neutral-subtle/75 hover:bg-neutral-subtle'}"
             >
               <button
                 type="button"
@@ -674,12 +698,12 @@
 
     <!-- BOTTOM CTA -->
     <section class="section-cta py-12 px-6 lg:px-10 mt-10">
-      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
+      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-[#FDE9D6]">
         <div class="max-w-xl text-center lg:text-left">
           <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
             Siap Publish Website Pertamamu Hari Ini?
           </h2>
-          <p class="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
+          <p class="mt-3 text-sm sm:text-base text-[#FDE9D6]/80 leading-relaxed">
             Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
           </p>
         </div>
@@ -794,13 +818,13 @@
     width: 100%;
     height: 5.5rem;
     border-radius: 0 0 50% 50%;
-    background-color: #fff5ec;
+    background-color: #fde9d6;
     content: '';
     pointer-events: none;
   }
 
   .section-features {
-    background-color: #fde9d6;
+    background-color: #5a0104;
   }
 
   .section-pricing::before {
@@ -809,14 +833,14 @@
     left: 0;
     width: 100%;
     height: 4.5rem;
-    background-color: #fde9d6;
+    background-color: #5a0104;
     clip-path: polygon(0 0, 100% 0, 100% 35%, 0 100%);
     content: '';
     pointer-events: none;
   }
 
   .section-pricing {
-    background-color: #f5d8c4;
+    background-color: #fff5ec;
   }
 
   .section-faq::before {
@@ -825,21 +849,21 @@
     left: 0;
     width: 100%;
     height: 4.5rem;
-    background-color: #f5d8c4;
+    background-color: #fff5ec;
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 35%);
     content: '';
     pointer-events: none;
   }
 
   .section-faq {
-    background-color: #fff5ec;
+    background-color: #fde9d6;
   }
 
   .section-cta {
     position: relative;
     overflow: hidden;
     border-radius: 4rem 4rem 0 0;
-    background-color: #2d2928;
+    background-color: #5a0104;
   }
 
   .section-cta::before {
