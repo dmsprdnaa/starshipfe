@@ -6,6 +6,7 @@ export type DeploymentStatus =
   | 'DEPLOYING'
   | 'READY'
   | 'ERROR'
+  | 'FAILED'
   | 'CANCELED';
 
 export type PlanType = 'hobby' | 'pemula' | 'menengah' | 'pro' | 'team';
@@ -172,6 +173,10 @@ export interface TerminalResult {
   exit_code: number;
   authorized: boolean;
   plan: string;
+  cwd?: string;
+  container_name?: string;
+  mode?: string;
+  duration_ms?: number;
 }
 
 export type DatabaseEngine = 'postgres' | 'mysql';
@@ -200,6 +205,42 @@ export interface DatabaseListResult {
   quota_used: number;
   quota_max: number;
   plan: string;
+}
+
+export interface SQLColumnSchema {
+  name: string;
+  type: string;
+  primary_key?: boolean;
+  nullable: boolean;
+  auto_increment?: boolean;
+  default_val?: string;
+}
+
+export interface SQLTableSummary {
+  name: string;
+  columns: SQLColumnSchema[];
+  row_count: number;
+}
+
+export interface DatabaseSchemaResult {
+  database: ManagedDatabase;
+  engine_mode: string;
+  tables: SQLTableSummary[];
+}
+
+export interface SQLExecutionResult {
+  database_id: string;
+  engine: DatabaseEngine;
+  engine_mode: string;
+  query: string;
+  command: string;
+  columns: string[];
+  rows: unknown[][];
+  row_count: number;
+  affected_rows: number;
+  duration_ms: number;
+  message: string;
+  tables: SQLTableSummary[];
 }
 
 export interface HostingPackage {
@@ -259,7 +300,12 @@ export interface Deployment {
   status: DeploymentStatus;
   url?: string;
   build_logs?: string;
+  error_code?: string;
   error_message?: string;
+  container_deployed?: boolean;
+  container_name?: string;
+  image_name?: string;
+  docker_status?: string;
   build_duration_seconds?: number;
   created_at: string;
   updated_at: string;
@@ -410,7 +456,7 @@ export function slugifyName(name: string): string {
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'sspanel-app'
+      .replace(/^-+|-+$/g, '') || 'starship-app'
   );
 }
 
@@ -455,7 +501,26 @@ export function validateEnvKey(key: string): string | null {
 
 export function isTerminalStatus(status: DeploymentStatus | string): boolean {
   const norm = status.toUpperCase();
-  return norm === 'READY' || norm === 'ERROR' || norm === 'CANCELED';
+  return norm === 'READY' || norm === 'ERROR' || norm === 'FAILED' || norm === 'CANCELED';
+}
+
+export function isDeploymentFailed(
+  dep?: Pick<Deployment, 'status' | 'docker_status' | 'error_code'> | null
+): boolean {
+  if (!dep) return false;
+  const norm = dep.status.toUpperCase();
+  return norm === 'ERROR' || norm === 'FAILED';
+}
+
+export function isDeploymentLiveReady(
+  dep?: Pick<Deployment, 'status' | 'url' | 'container_deployed'> | null
+): boolean {
+  if (!dep) return false;
+  return (
+    dep.status.toUpperCase() === 'READY' &&
+    dep.container_deployed === true &&
+    Boolean(dep.url?.trim())
+  );
 }
 
 export function isVPSTransitioning(status: VPSStatus | string): boolean {
