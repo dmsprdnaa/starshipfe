@@ -7,6 +7,7 @@
     SQLExecutionResult,
     SQLTableSummary
   } from '../types';
+  import StatusBadge from './StatusBadge.svelte';
 
   let name = $state('');
   let engine = $state<DatabaseEngine>('postgres');
@@ -213,6 +214,19 @@
     starshipStore.notify(`${label} berhasil disalin ke clipboard.`, 'success');
   }
 
+  function formatAppEnvBlock(db: ManagedDatabase, maskSecret = false): string {
+    const driver = db.engine === 'mysql' ? 'mysql' : 'pgsql';
+    const pwd = maskSecret ? '••••••••••••' : db.db_password || '';
+    return [
+      `DB_CONNECTION=${driver}`,
+      `DB_HOST=${db.host}`,
+      `DB_PORT=${db.port}`,
+      `DB_DATABASE=${db.db_name}`,
+      `DB_USERNAME=${db.db_user}`,
+      `DB_PASSWORD=${pwd}`
+    ].join('\n');
+  }
+
   function toggleReveal(id: string) {
     revealPasswords = {
       ...revealPasswords,
@@ -229,7 +243,7 @@
         Managed Databases &amp; SQL Editor
       </h1>
       <p class="text-sm text-neutral-secondary mt-1">
-        Buat database PostgreSQL 16 atau MySQL 8.0, kelola schema tabel langsung lewat SQL Editor, dan suntikkan <code class="font-mono">DATABASE_URL</code> ke project.
+        Buat database PostgreSQL 16 atau MySQL 8.0 di worker Data Plane via Redis, kelola schema tabel lewat SQL Editor, dan suntikkan <code class="font-mono">DATABASE_URL</code> + variabel <code class="font-mono">DB_*</code> ke project.
       </p>
     </div>
 
@@ -415,11 +429,21 @@
                   <span class="material-symbols-outlined text-[15px]" aria-hidden="true">terminal</span>
                   <span>SQL Editor</span>
                 </button>
-                <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold uppercase font-mono">
-                  {db.status}
-                </span>
+                <StatusBadge status={db.status} />
               </div>
             </div>
+
+            {#if db.status === 'provisioning'}
+              <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-semibold text-amber-900">
+                <span class="material-symbols-outlined text-[17px] animate-spin text-amber-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
+                <span>Job <code class="font-mono">db.create</code> dikirim ke Redis <code class="font-mono">serverless:cmd</code> — menunggu worker Data Plane membuat database &amp; user...</span>
+              </div>
+            {:else if db.status === 'error'}
+              <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs">
+                <div class="font-extrabold text-red-900">Gagal memprovisi database di Data Plane</div>
+                <p class="font-mono text-red-800 break-words">{db.last_error || 'Provisioning database gagal.'}</p>
+              </div>
+            {/if}
 
             <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
@@ -430,7 +454,7 @@
                     onclick={() => toggleReveal(db.id)}
                     class="text-[11px] font-bold text-neutral-secondary hover:text-neutral-dark cursor-pointer"
                   >
-                    {revealPasswords[db.id] ? 'Sembunyikan' : 'Lihat URI'}
+                    {revealPasswords[db.id] ? 'Sembunyikan' : 'Lihat Kredensial'}
                   </button>
                   <button
                     type="button"
@@ -448,6 +472,18 @@
                   {db.engine}://{db.db_user}:••••••••••••@{db.host}:{db.port}/{db.db_name}
                 {/if}
               </div>
+
+              <div class="pt-1 flex items-center justify-between gap-2">
+                <span class="font-bold text-neutral-dark">Env Laravel / App (<code class="font-mono">DB_*</code> — disuntik otomatis saat Attach)</span>
+                <button
+                  type="button"
+                  onclick={() => copyURI(formatAppEnvBlock(db, false), `Env DB_* ${db.name}`)}
+                  class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                >
+                  Salin .env DB
+                </button>
+              </div>
+              <pre class="font-mono text-[11px] text-neutral-dark bg-white px-3 py-2 rounded-xl border border-neutral-border overflow-x-auto leading-relaxed">{formatAppEnvBlock(db, !revealPasswords[db.id])}</pre>
             </div>
 
             <div class="pt-3 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
@@ -529,7 +565,11 @@
             {/each}
           </select>
 
-          <span class="px-3 py-1.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-[11px] font-bold text-neutral-dark">
+          <span
+            class="px-3 py-1.5 rounded-xl border font-mono text-[11px] font-bold {engineMode.startsWith('redis-live')
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-neutral-subtle border-neutral-border text-neutral-dark'}"
+          >
             mode: {engineMode}
           </span>
         </div>
