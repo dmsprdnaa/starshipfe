@@ -5,6 +5,7 @@ import type {
   DashboardStats,
   DatabaseEngine,
   DatabaseListResult,
+  DatabaseSchemaResult,
   Deployment,
   GitHubBranch,
   GitHubRepo,
@@ -15,6 +16,7 @@ import type {
   Project,
   ProjectDomain,
   PurchaseVPSResult,
+  SQLExecutionResult,
   TerminalResult,
   TickUsageResult,
   User,
@@ -147,7 +149,7 @@ export const controlPlaneApi = {
 
   getGoogleAuthUrl(
     baseUrl: string,
-    state = 'sspanel_google_oauth'
+    state = 'starship_google_oauth'
   ): Promise<{ auth_url: string }> {
     const q = encodeURIComponent(state);
     return request<{ auth_url: string }>(baseUrl, `/api/v1/auth/google/url?state=${q}`);
@@ -195,7 +197,7 @@ export const controlPlaneApi = {
 
   getGitHubAuthUrl(
     baseUrl: string,
-    state = 'sspanel_oauth_state'
+    state = 'starship_oauth_state'
   ): Promise<{ auth_url: string }> {
     const q = encodeURIComponent(state);
     return request<{ auth_url: string }>(
@@ -352,7 +354,8 @@ export const controlPlaneApi = {
     baseUrl: string,
     token: string,
     projectId: string,
-    command: string
+    command: string,
+    opts?: { cwd?: string; stdin?: string; timeout_seconds?: number }
   ): Promise<TerminalResult> {
     return request<TerminalResult>(
       baseUrl,
@@ -360,7 +363,12 @@ export const controlPlaneApi = {
       {
         method: 'POST',
         token,
-        body: { command }
+        body: {
+          command,
+          ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+          ...(opts?.stdin ? { stdin: opts.stdin } : {}),
+          ...(opts?.timeout_seconds ? { timeout_seconds: opts.timeout_seconds } : {})
+        }
       }
     );
   },
@@ -414,6 +422,35 @@ export const controlPlaneApi = {
       {
         method: 'DELETE',
         token
+      }
+    );
+  },
+
+  getDatabaseSchema(
+    baseUrl: string,
+    token: string,
+    dbId: string
+  ): Promise<DatabaseSchemaResult> {
+    return request<DatabaseSchemaResult>(
+      baseUrl,
+      `/api/v1/databases/${encodeURIComponent(dbId)}/schema`,
+      { token }
+    );
+  },
+
+  executeDatabaseSQL(
+    baseUrl: string,
+    token: string,
+    dbId: string,
+    query: string
+  ): Promise<SQLExecutionResult> {
+    return request<SQLExecutionResult>(
+      baseUrl,
+      `/api/v1/databases/${encodeURIComponent(dbId)}/sql`,
+      {
+        method: 'POST',
+        token,
+        body: { query }
       }
     );
   },
