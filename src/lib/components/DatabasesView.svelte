@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from '../store.svelte';
-  import type { DatabaseEngine } from '../types';
+  import { starshipStore } from '../store.svelte';
+  import type {
+    DatabaseEngine,
+    ManagedDatabase,
+    SQLExecutionResult,
+    SQLTableSummary
+  } from '../types';
 
   let name = $state('');
   let engine = $state<DatabaseEngine>('postgres');
@@ -12,17 +17,50 @@
   let revealPasswords = $state<Record<string, boolean>>({});
   let attachTargets = $state<Record<string, string>>({});
 
+  // SQL Editor Workspace state
+  let activeDbId = $state<string>('');
+  let sqlQuery = $state<string>(
+    "CREATE TABLE IF NOT EXISTS products (\n  id SERIAL PRIMARY KEY,\n  name VARCHAR(120) NOT NULL,\n  price INT NOT NULL\n);\nINSERT INTO products (name, price) VALUES ('Paket Cloud', 20000);\nSELECT * FROM products ORDER BY id DESC;"
+  );
+  let sqlTables = $state<SQLTableSummary[]>([]);
+  let engineMode = $state<string>('managed-sandbox');
+  let sqlResult = $state<SQLExecutionResult | null>(null);
+  let sqlError = $state<string>('');
+  let isLoadingSchema = $state(false);
+  let isRunningSQL = $state(false);
+  let queryHistory = $state<string[]>([]);
+  let editorTextarea = $state<HTMLTextAreaElement | null>(null);
+
   let activePlan = $derived(
-    (sspanelStore.billing?.subscription?.plan || sspanelStore.dashboardStats?.active_plan || 'pemula').toUpperCase()
+    (starshipStore.billing?.subscription?.plan || starshipStore.dashboardStats?.active_plan || 'pemula').toUpperCase()
   );
   let quotaPct = $derived(
-    sspanelStore.databaseQuotaMax > 0
-      ? Math.min(100, Math.round((sspanelStore.databaseQuotaUsed / sspanelStore.databaseQuotaMax) * 100))
+    starshipStore.databaseQuotaMax > 0
+      ? Math.min(100, Math.round((starshipStore.databaseQuotaUsed / starshipStore.databaseQuotaMax) * 100))
       : 0
   );
+  let selectedDb = $derived<ManagedDatabase | undefined>(
+    starshipStore.databases.find((d) => d.id === activeDbId) ?? starshipStore.databases[0]
+  );
+
+  $effect(() => {
+    const firstId = starshipStore.databases[0]?.id ?? '';
+    if (!activeDbId && firstId) {
+      activeDbId = firstId;
+      void loadSchema(firstId);
+    } else if (activeDbId && !starshipStore.databases.some((d) => d.id === activeDbId)) {
+      activeDbId = firstId;
+      if (firstId) {
+        void loadSchema(firstId);
+      } else {
+        sqlTables = [];
+        sqlResult = null;
+      }
+    }
+  });
 
   onMount(() => {
-    void sspanelStore.refreshDatabases();
+    void starshipStore.refreshDatabases();
   });
 
   async function handleCreateDB(e: SubmitEvent) {
@@ -37,7 +75,7 @@
     }
 
     isCreating = true;
-    const res = await sspanelStore.createDatabase({
+    const res = await starshipStore.createDatabase({
       name: cleanName,
       engine,
       project_id: projectId || undefined,
@@ -52,11 +90,127 @@
 
     name = '';
     projectId = '';
+    if (res.db) {
+      await openSQLEditor(res.db);
+    }
+  }
+
+  async function loadSchema(dbId: string) {
+    if (!dbId) return;
+    isLoadingSchema = true;
+    const res = await starshipStore.getDatabaseSchema(dbId);
+    isLoadingSchema = false;
+    if (res.data) {
+      sqlTables = res.data.tables ?? [];
+      engineMode = res.data.engine_mode || 'managed-sandbox';
+    } else if (res.error) {
+      sqlError = res.error;
+    }
+  }
+
+  async function openSQLEditor(db: ManagedDatabase) {
+    activeDbId = db.id;
+    sqlError = '';
+    sqlResult = null;
+    applyDefaultSnippetForEngine(db.engine);
+    await loadSchema(db.id);
+    if (typeof document !== 'undefined') {
+      document.getElementById('sql-editor-workspace')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    }
+    editorTextarea?.focus();
+  }
+
+  function applyDefaultSnippetForEngine(eng: DatabaseEngine) {
+    if (eng === 'mysql') {
+      sqlQuery =
+        "CREATE TABLE IF NOT EXISTS products (\n  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  name VARCHAR(120) NOT NULL,\n  price INT NOT NULL\n) ENGINE=InnoDB;\nINSERT INTO products (name, price) VALUES ('Paket Cloud', 20000);\nSELECT * FROM products ORDER BY id DESC;";
+    } else {
+      sqlQuery =
+        "CREATE TABLE IF NOT EXISTS products (\n  id SERIAL PRIMARY KEY,\n  name VARCHAR(120) NOT NULL,\n  price INT NOT NULL\n);\nINSERT INTO products (name, price) VALUES ('Paket Cloud', 20000);\nSELECT * FROM products ORDER BY id DESC;";
+    }
+  }
+
+  async function runSQL(queryOverride?: string) {
+    if (!selectedDb || isRunningSQL) return;
+    const q = (queryOverride ?? sqlQuery).trim();
+    if (!q) {
+      sqlError = 'Masukkan perintah SQL terlebih dahulu.';
+      return;
+    }
+    if (queryOverride) {
+      sqlQuery = queryOverride;
+    }
+
+    sqlError = '';
+    isRunningSQL = true;
+    const res = await starshipStore.executeDatabaseSQL(selectedDb.id, q);
+    isRunningSQL = false;
+
+    if (res.error) {
+      sqlError = res.error;
+      return;
+    }
+    if (res.result) {
+      sqlResult = res.result;
+      sqlTables = res.result.tables ?? [];
+      engineMode = res.result.engine_mode || engineMode;
+      queryHistory = [q, ...queryHistory.filter((item) => item !== q)].slice(0, 6);
+    }
+  }
+
+  function handleEditorKeydown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void runSQL();
+    }
+  }
+
+  function selectTablePreview(tableName: string) {
+    void runSQL(`SELECT * FROM ${tableName} ORDER BY 1 DESC LIMIT 50;`);
+  }
+
+  function formatCellValue(val: unknown): string {
+    if (val === null || val === undefined) return 'NULL';
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  }
+
+  function copyResultJSON() {
+    if (!sqlResult) return;
+    const objs = (sqlResult.rows ?? []).map((r) => {
+      const entry: Record<string, unknown> = {};
+      (sqlResult?.columns ?? []).forEach((col, i) => {
+        entry[col] = r[i];
+      });
+      return entry;
+    });
+    navigator.clipboard?.writeText(JSON.stringify(objs, null, 2)).catch(() => {});
+    starshipStore.notify('Hasil query (JSON) disalin ke clipboard.', 'success');
+  }
+
+  function downloadResultCSV() {
+    if (!sqlResult || !sqlResult.columns.length) return;
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return `"${s.replaceAll('"', '""')}"`;
+    };
+    const header = sqlResult.columns.map(esc).join(',');
+    const body = (sqlResult.rows ?? []).map((row) => row.map(esc).join(',')).join('\n');
+    const blob = new Blob([`${header}\n${body}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedDb?.db_name || 'query'}-result.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function copyURI(uri: string, label: string) {
     navigator.clipboard?.writeText(uri).catch(() => {});
-    sspanelStore.notify(`${label} berhasil disalin ke clipboard.`, 'success');
+    starshipStore.notify(`${label} berhasil disalin ke clipboard.`, 'success');
   }
 
   function toggleReveal(id: string) {
@@ -72,10 +226,10 @@
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
     <div>
       <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
-        Managed Databases
+        Managed Databases &amp; SQL Editor
       </h1>
       <p class="text-sm text-neutral-secondary mt-1">
-        Provision PostgreSQL 16 atau MySQL 8.0 dan hubungkan <code class="font-mono">DATABASE_URL</code> langsung ke Environment Variables project.
+        Buat database PostgreSQL 16 atau MySQL 8.0, kelola schema tabel langsung lewat SQL Editor, dan suntikkan <code class="font-mono">DATABASE_URL</code> ke project.
       </p>
     </div>
 
@@ -85,13 +239,13 @@
           Kuota DB ({activePlan})
         </div>
         <div class="font-mono text-sm font-extrabold text-neutral-dark tabular-nums">
-          {sspanelStore.databaseQuotaUsed} / {sspanelStore.databaseQuotaMax} DB
+          {starshipStore.databaseQuotaUsed} / {starshipStore.databaseQuotaMax} DB
         </div>
       </div>
       <button
         type="button"
-        onclick={() => sspanelStore.refreshDatabases()}
-        disabled={sspanelStore.isLoadingDatabases}
+        onclick={() => starshipStore.refreshDatabases()}
+        disabled={starshipStore.isLoadingDatabases}
         aria-label="Refresh daftar database"
         class="p-2 rounded-xl border border-neutral-border hover:bg-neutral-subtle text-neutral-dark cursor-pointer disabled:opacity-50"
       >
@@ -197,7 +351,7 @@
             class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
           >
             <option value="">Standalone (Nanti)</option>
-            {#each sspanelStore.projects as prj (prj.id)}
+            {#each starshipStore.projects as prj (prj.id)}
               <option value={prj.id}>{prj.name}</option>
             {/each}
           </select>
@@ -206,12 +360,12 @@
 
       <button
         type="submit"
-        disabled={isCreating || sspanelStore.databaseQuotaUsed >= sspanelStore.databaseQuotaMax}
+        disabled={isCreating || starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax}
         class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer"
       >
         {isCreating
           ? 'Menyiapkan Database...'
-          : sspanelStore.databaseQuotaUsed >= sspanelStore.databaseQuotaMax
+          : starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax
             ? 'Kuota Database Penuh (Upgrade Paket)'
             : `Buat ${engine === 'postgres' ? 'PostgreSQL' : 'MySQL'} Database`}
       </button>
@@ -219,28 +373,28 @@
 
     <!-- Right: Provisioned Databases List -->
     <section class="lg:col-span-7 space-y-4">
-      {#if sspanelStore.databases.length === 0}
+      {#if starshipStore.databases.length === 0}
         <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-3">
           <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
             <span class="material-symbols-outlined text-[24px]" aria-hidden="true">database</span>
           </div>
           <h3 class="text-base font-extrabold text-neutral-dark">Belum ada Managed Database</h3>
           <p class="text-sm text-neutral-secondary max-w-md mx-auto">
-            Pilih PostgreSQL atau MySQL di sebelah kiri untuk membuat kredensial database dan menyuntikkan <code class="font-mono">DATABASE_URL</code> secara otomatis ke aplikasi.
+            Pilih PostgreSQL atau MySQL di sebelah kiri untuk membuat database, membuka SQL Editor, dan menyuntikkan <code class="font-mono">DATABASE_URL</code> ke aplikasi.
           </p>
         </div>
       {:else}
-        {#each sspanelStore.databases as db (db.id)}
-          {@const linkedProject = sspanelStore.projects.find((p) => p.id === db.project_id)}
-          <article class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
+        {#each starshipStore.databases as db (db.id)}
+          {@const linkedProject = starshipStore.projects.find((p) => p.id === db.project_id)}
+          <article class="bg-white rounded-3xl border {selectedDb?.id === db.id ? 'border-brand-red' : 'border-neutral-border'} p-6 shadow-subtle space-y-4 transition-colors">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2">
                   <h3 class="text-base font-extrabold text-neutral-dark font-mono">{db.name}</h3>
                   <span
                     class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase font-mono border {db.engine === 'postgres'
-                      ? 'bg-sky-50 text-sky-800 border-sky-200'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'}"
+                      ? 'bg-sky-50 text-sky-900 border-sky-200'
+                      : 'bg-amber-50 text-amber-900 border-amber-200'}"
                   >
                     {db.engine} {db.version}
                   </span>
@@ -249,9 +403,22 @@
                   {db.host}:{db.port} • schema <strong class="text-neutral-dark">{db.db_name}</strong> • {db.storage_gb} GB
                 </p>
               </div>
-              <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold uppercase font-mono">
-                {db.status}
-              </span>
+
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  onclick={() => openSQLEditor(db)}
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer {selectedDb?.id === db.id
+                    ? 'bg-brand-red text-white'
+                    : 'bg-brand-red-subtle text-brand-red hover:bg-brand-red hover:text-white'} transition-colors"
+                >
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">terminal</span>
+                  <span>SQL Editor</span>
+                </button>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-bold uppercase font-mono">
+                  {db.status}
+                </span>
+              </div>
             </div>
 
             <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
@@ -276,7 +443,7 @@
               </div>
               <div class="font-mono text-[11px] text-neutral-dark break-all bg-white px-3 py-2 rounded-xl border border-neutral-border">
                 {#if revealPasswords[db.id]}
-                  {db.connection_uri}
+                  {db.connection_uri || `${db.engine}://${db.db_user}:${db.db_password || ''}@${db.host}:${db.port}/${db.db_name}`}
                 {:else}
                   {db.engine}://{db.db_user}:••••••••••••@{db.host}:{db.port}/{db.db_name}
                 {/if}
@@ -286,12 +453,12 @@
             <div class="pt-3 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap items-center gap-2">
                 {#if linkedProject}
-                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">
                     <span class="material-symbols-outlined text-[15px]" aria-hidden="true">link</span>
                     <span>Terhubung ke {linkedProject.name}</span>
                   </span>
                 {/if}
-                {#if sspanelStore.projects.length > 0}
+                {#if starshipStore.projects.length > 0}
                   <div class="flex items-center gap-1.5">
                     <select
                       aria-label={`Pilih project untuk ${db.name}`}
@@ -299,14 +466,14 @@
                       class="px-3 py-1.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark"
                     >
                       <option value="">Attach ke project...</option>
-                      {#each sspanelStore.projects as prj (prj.id)}
+                      {#each starshipStore.projects as prj (prj.id)}
                         <option value={prj.id}>{prj.name}</option>
                       {/each}
                     </select>
                     <button
                       type="button"
                       disabled={!attachTargets[db.id]}
-                      onclick={() => attachTargets[db.id] && sspanelStore.attachDatabase(db.id, attachTargets[db.id])}
+                      onclick={() => attachTargets[db.id] && starshipStore.attachDatabase(db.id, attachTargets[db.id])}
                       class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
                     >
                       Inject Env
@@ -317,8 +484,8 @@
 
               <button
                 type="button"
-                onclick={() => sspanelStore.deleteDatabase(db.id)}
-                class="px-3 py-1.5 rounded-xl border border-red-200 bg-brand-red-subtle hover:bg-red-100 text-red-800 text-xs font-bold cursor-pointer"
+                onclick={() => starshipStore.deleteDatabase(db.id)}
+                class="px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-bold cursor-pointer"
               >
                 Hapus DB
               </button>
@@ -328,4 +495,293 @@
       {/if}
     </section>
   </div>
+
+  <!-- SQL Editor Workspace -->
+  {#if selectedDb}
+    <section
+      id="sql-editor-workspace"
+      class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5"
+      aria-label="SQL Editor Managed Database"
+    >
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-neutral-border pb-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-neutral-dark tracking-tight">
+            SQL Editor &amp; Schema Explorer
+          </h2>
+          <p class="text-xs text-neutral-secondary mt-1">
+            Jalankan DDL, query data, dan inspeksi tabel pada database <code class="font-mono text-neutral-dark">{selectedDb.db_name}</code> ({selectedDb.engine.toUpperCase()} {selectedDb.version}).
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label for="sql-db-select" class="sr-only">Pilih database target SQL Editor</label>
+          <select
+            id="sql-db-select"
+            value={selectedDb.id}
+            onchange={(e) => {
+              const found = starshipStore.databases.find((d) => d.id === e.currentTarget.value);
+              if (found) void openSQLEditor(found);
+            }}
+            class="px-3.5 py-2 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs font-bold text-neutral-dark"
+          >
+            {#each starshipStore.databases as dbOption (dbOption.id)}
+              <option value={dbOption.id}>{dbOption.name} ({dbOption.engine})</option>
+            {/each}
+          </select>
+
+          <span class="px-3 py-1.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-[11px] font-bold text-neutral-dark">
+            mode: {engineMode}
+          </span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Schema Browser -->
+        <aside class="lg:col-span-4 rounded-2xl border border-neutral-border bg-neutral-subtle p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-neutral-dark">
+              Daftar Tabel ({sqlTables.length})
+            </h3>
+            <button
+              type="button"
+              onclick={() => loadSchema(selectedDb.id)}
+              disabled={isLoadingSchema}
+              class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:bg-neutral-muted text-[11px] font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
+            >
+              {isLoadingSchema ? 'Memuat...' : 'Refresh'}
+            </button>
+          </div>
+
+          {#if sqlTables.length === 0}
+            <div class="p-4 rounded-xl bg-white border border-dashed border-neutral-border text-xs text-neutral-secondary space-y-2.5">
+              <p>Belum ada tabel di <code class="font-mono text-neutral-dark">{selectedDb.db_name}</code>.</p>
+              <button
+                type="button"
+                onclick={() => applyDefaultSnippetForEngine(selectedDb.engine)}
+                class="w-full py-2 px-3 rounded-lg bg-brand-red-subtle text-brand-red hover:bg-brand-red hover:text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                Isi Contoh CREATE TABLE
+              </button>
+            </div>
+          {:else}
+            <div class="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              {#each sqlTables as tbl (tbl.name)}
+                <div class="rounded-xl bg-white border border-neutral-border p-3 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onclick={() => selectTablePreview(tbl.name)}
+                      class="font-mono text-xs font-extrabold text-neutral-dark hover:text-brand-red truncate text-left cursor-pointer"
+                      title="Klik untuk SELECT * LIMIT 50"
+                    >
+                      {tbl.name}
+                    </button>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                      <span class="px-2 py-0.5 rounded-md bg-neutral-subtle font-mono text-[10px] font-bold text-neutral-secondary tabular-nums">
+                        {tbl.row_count} rows
+                      </span>
+                      <button
+                        type="button"
+                        onclick={() => runSQL(`DESCRIBE ${tbl.name};`)}
+                        class="px-2 py-0.5 rounded-md border border-neutral-border hover:border-brand-red text-[10px] font-bold text-neutral-dark cursor-pointer"
+                        title={`Inspect struktur ${tbl.name}`}
+                      >
+                        Cols
+                      </button>
+                    </div>
+                  </div>
+                  <div class="space-y-1 border-t border-neutral-border/70 pt-2">
+                    {#each tbl.columns as col (col.name)}
+                      <div class="flex items-center justify-between text-[11px] font-mono">
+                        <span class="text-neutral-dark truncate">
+                          {col.name}
+                          {#if col.primary_key}
+                            <span class="text-brand-red font-bold"> PK</span>
+                          {/if}
+                        </span>
+                        <span class="text-neutral-secondary flex-shrink-0">{col.type}</span>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </aside>
+
+        <!-- Query Box + Output -->
+        <div class="lg:col-span-8 space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick={() => applyDefaultSnippetForEngine(selectedDb.engine)}
+              class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-[11px] font-bold text-neutral-dark cursor-pointer"
+            >
+              + CREATE &amp; SEED
+            </button>
+            <button
+              type="button"
+              onclick={() => runSQL('SHOW TABLES;')}
+              class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-[11px] font-bold text-neutral-dark cursor-pointer"
+            >
+              SHOW TABLES
+            </button>
+            <button
+              type="button"
+              onclick={() => runSQL('SELECT version(), current_database(), now();')}
+              class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-[11px] font-bold text-neutral-dark cursor-pointer"
+            >
+              SELECT version()
+            </button>
+            {#if sqlTables.length > 0}
+              <button
+                type="button"
+                onclick={() => selectTablePreview(sqlTables[0].name)}
+                class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-[11px] font-bold text-neutral-dark cursor-pointer"
+              >
+                SELECT * {sqlTables[0].name}
+              </button>
+            {/if}
+          </div>
+
+          <div class="rounded-2xl border border-slate-800 bg-neutral-dark overflow-hidden shadow-subtle">
+            <div class="px-4 py-2.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-300">
+              <span>{selectedDb.db_name} ({selectedDb.engine}) — Ctrl+Enter untuk eksekusi</span>
+              <button
+                type="button"
+                onclick={() => {
+                  sqlQuery = '';
+                  sqlError = '';
+                }}
+                class="text-slate-300 hover:text-white cursor-pointer"
+              >
+                Kosongkan
+              </button>
+            </div>
+            <label for="sql-query-editor" class="sr-only">Editor perintah SQL</label>
+            <textarea
+              id="sql-query-editor"
+              bind:this={editorTextarea}
+              bind:value={sqlQuery}
+              onkeydown={handleEditorKeydown}
+              rows={7}
+              spellcheck="false"
+              placeholder="Ketik query SQL (CREATE TABLE, INSERT, SELECT, UPDATE, DELETE, SHOW TABLES)..."
+              class="w-full p-4 bg-neutral-dark text-slate-100 font-mono text-xs leading-relaxed focus:outline-none placeholder:text-slate-400 terminal-scroll resize-y"
+            ></textarea>
+            <div class="px-4 py-2.5 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] text-slate-300 font-mono">
+                Mendukung multi-statement dipisah titik koma (<code class="text-emerald-300">;</code>)
+              </span>
+              <button
+                type="button"
+                disabled={isRunningSQL}
+                onclick={() => runSQL()}
+                class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">play_arrow</span>
+                <span>{isRunningSQL ? 'Menjalankan...' : 'Jalankan SQL'}</span>
+              </button>
+            </div>
+          </div>
+
+          {#if queryHistory.length > 0}
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-bold text-neutral-secondary mr-1">Riwayat:</span>
+              {#each queryHistory as hist (hist)}
+                <button
+                  type="button"
+                  onclick={() => (sqlQuery = hist)}
+                  class="max-w-[240px] truncate px-2.5 py-1 rounded-lg bg-neutral-subtle border border-neutral-border hover:border-brand-red font-mono text-[11px] text-neutral-dark cursor-pointer"
+                  title={hist}
+                >
+                  {hist.replace(/\s+/g, ' ')}
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          {#if sqlError}
+            <div role="alert" class="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-mono text-red-900 flex items-start gap-2">
+              <span class="material-symbols-outlined text-[18px] text-red-700 flex-shrink-0" aria-hidden="true">error</span>
+              <span>{sqlError}</span>
+            </div>
+          {/if}
+
+          {#if sqlResult}
+            <div class="rounded-2xl border border-neutral-border bg-white overflow-hidden">
+              <div class="px-4 py-3 bg-neutral-subtle border-b border-neutral-border flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono text-[11px] font-bold">
+                    {sqlResult.command || 'OK'}
+                  </span>
+                  <span class="font-semibold text-neutral-dark">{sqlResult.message}</span>
+                  <span class="font-mono text-[11px] text-neutral-secondary tabular-nums">
+                    • {sqlResult.duration_ms.toFixed(2)} ms
+                  </span>
+                  {#if sqlResult.affected_rows > 0}
+                    <span class="font-mono text-[11px] text-neutral-secondary tabular-nums">
+                      • {sqlResult.affected_rows} affected
+                    </span>
+                  {/if}
+                </div>
+
+                {#if sqlResult.columns && sqlResult.columns.length > 0}
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onclick={copyResultJSON}
+                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                    >
+                      Salin JSON
+                    </button>
+                    <button
+                      type="button"
+                      onclick={downloadResultCSV}
+                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                    >
+                      Unduh CSV
+                    </button>
+                  </div>
+                {/if}
+              </div>
+
+              {#if sqlResult.columns && sqlResult.columns.length > 0}
+                <div class="overflow-x-auto max-h-[340px] overflow-y-auto">
+                  <table class="w-full text-left border-collapse font-mono text-xs">
+                    <thead class="bg-neutral-subtle sticky top-0 border-b border-neutral-border">
+                      <tr>
+                        {#each sqlResult.columns as col (col)}
+                          <th class="px-3.5 py-2.5 font-extrabold text-neutral-dark whitespace-nowrap">{col}</th>
+                        {/each}
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-neutral-border/70">
+                      {#if sqlResult.rows.length === 0}
+                        <tr>
+                          <td colspan={sqlResult.columns.length} class="px-4 py-6 text-center text-neutral-secondary">
+                            (0 baris dikembalikan)
+                          </td>
+                        </tr>
+                      {:else}
+                        {#each sqlResult.rows as row, rIdx (rIdx)}
+                          <tr class="hover:bg-neutral-subtle/70">
+                            {#each row as cell, cIdx (cIdx)}
+                              <td class="px-3.5 py-2 whitespace-nowrap tabular-nums {cell === null ? 'text-neutral-secondary italic' : 'text-neutral-dark'}">
+                                {formatCellValue(cell)}
+                              </td>
+                            {/each}
+                          </tr>
+                        {/each}
+                      {/if}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </div>
+    </section>
+  {/if}
 </div>
