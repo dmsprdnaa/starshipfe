@@ -35,7 +35,7 @@
   </span>
   {#if showText}
     <span class="font-extrabold {textSize} tracking-tight {inverted ? 'text-white' : 'text-neutral-dark'}">
-      SSPanel<span class={inverted ? 'text-[#22D3EE]' : 'text-brand-red'}>.</span>
+      StarShip<span class={inverted ? 'text-[#22D3EE]' : 'text-brand-red'}>.</span>
     </span>
   {/if}
 </span>
