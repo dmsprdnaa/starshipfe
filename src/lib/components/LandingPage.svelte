@@ -830,7 +830,7 @@
     </section>
 
     <!-- FAQ -->
-    <section id="faq" class="section-faq relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+    <section id="faq" class="section-faq relative pt-28 pb-16 lg:pt-32 lg:pb-24">
       <div class="relative z-10 max-w-3xl mx-auto px-6 lg:px-10">
         <div class="text-center mb-10">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
@@ -877,75 +877,146 @@
       </div>
     </section>
 
-    <!-- BOTTOM CTA -->
-    <section class="section-cta py-12 px-6 lg:px-10">
-      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
-        <div class="max-w-xl text-center lg:text-left">
-          <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-            Siap Publish Website Pertamamu Hari Ini?
-          </h2>
-          <p class="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
-            Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
+  </main>
+
+  <footer class="section-footer w-full bg-[#0E0B1A] text-[#F1F0FF] pt-14 pb-8 px-6 sm:px-8 md:px-14 overflow-hidden">
+    <div class="mx-auto max-w-[1200px]">
+      <!-- Top Row: 3-Column Editorial Grid -->
+      <div class="grid grid-cols-1 gap-12 md:grid-cols-3 items-start">
+        <!-- Left Column: Navigation Links -->
+        <nav aria-label="Footer Navigasi" class="flex flex-col space-y-2.5 text-[14.5px] font-medium">
+          <a href="#top" class="text-[#9D96B8] hover:text-white transition-colors w-fit">Beranda</a>
+          <a href="#cara-kerja" class="text-[#F1F0FF] hover:text-[#8B5CF6] transition-colors w-fit">Cara Kerja</a>
+          <a href="#fitur" class="text-[#F1F0FF] hover:text-[#8B5CF6] transition-colors w-fit">Keunggulan</a>
+          <a href="#harga" class="text-[#F1F0FF] hover:text-[#8B5CF6] transition-colors w-fit">Shared Hosting</a>
+          <a href="#vps-plans" class="text-[#F1F0FF] hover:text-[#8B5CF6] transition-colors w-fit">Cloud VPS KVM</a>
+          <a href="#faq" class="text-[#F1F0FF] hover:text-[#8B5CF6] transition-colors w-fit">FAQ &amp; Bantuan</a>
+        </nav>
+
+        <!-- Center Column: Follow / Contact & Social Tiles -->
+        <div class="flex flex-col items-start md:items-center text-left md:text-center">
+          <h3 class="text-[14px] font-semibold text-white tracking-wide mb-4">Terhubung</h3>
+          <a href="mailto:support@sspanel.id" class="text-[14px] text-[#9D96B8] hover:text-white transition-colors">
+            support@sspanel.id
+          </a>
+          <p class="mt-1 text-[14px] text-[#9D96B8]">
+            app.sspanel.id · SLA 99.9%
           </p>
+
+          <!-- 4 Rounded-Square Dark Surface Icon Tiles -->
+          <div class="mt-6 flex items-center gap-3.5">
+            <!-- GitHub -->
+            <button
+              type="button"
+              onclick={() => (activeInfoModal = 'support')}
+              aria-label="GitHub & Dukungan SSPanel"
+              class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+              </svg>
+            </button>
+            <!-- Discord -->
+            <button
+              type="button"
+              onclick={() => (activeInfoModal = 'support')}
+              aria-label="Komunitas Discord SSPanel"
+              class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+              </svg>
+            </button>
+            <!-- X / Twitter -->
+            <button
+              type="button"
+              onclick={() => (activeInfoModal = 'docs')}
+              aria-label="Dokumentasi & Info SSPanel"
+              class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            </button>
+            <!-- Status / Uptime -->
+            <button
+              type="button"
+              onclick={() => (activeInfoModal = 'sla')}
+              aria-label="Status Layanan & SLA 99.9%"
+              class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+              </svg>
+            </button>
+          </div>
         </div>
-        <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <button
-            type="button"
-            onclick={() => goPortal('projects')}
-            class="px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm shadow-glow transition-colors cursor-pointer"
-          >
-            {sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}
+
+        <!-- Right Column: Infrastructure + Compact CTA -->
+        <div class="flex flex-col items-start md:items-end text-left md:text-right">
+          <h3 class="text-[14px] font-semibold text-white tracking-wide mb-4">Infrastruktur</h3>
+          <p class="text-[14px] leading-relaxed text-[#9D96B8]">
+            Cluster Jakarta &amp; Singapura<br />
+            KVM NVMe · SSL Otomatis<br />
+            <button type="button" onclick={() => (activeInfoModal = 'docs')} class="hover:text-white transition-colors cursor-pointer">
+              Dokumentasi &amp; Status 24/7
+            </button>
+          </p>
+
+          <div class="mt-6 flex flex-col items-start md:items-end gap-2.5">
+            <p class="text-[13px] font-semibold text-[#F1F0FF]">
+              Siap publish website pertamamu hari ini?
+            </p>
+            <button
+              type="button"
+              onclick={() => goPortal('projects')}
+              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#7C3AED]/25 transition-colors cursor-pointer"
+            >
+              <span>{sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Middle Bar: Copyright & Legal Links -->
+      <div class="mt-16 pt-6 border-t border-[#2A2442] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#9D96B8]">
+        <p>&copy; 2026 SSPanel Cloud Hosting. Seluruh hak cipta dilindungi.</p>
+        <div class="flex items-center gap-6">
+          <button type="button" onclick={() => (activeInfoModal = 'terms')} class="hover:text-white transition-colors cursor-pointer">
+            Syarat &amp; Ketentuan
+          </button>
+          <button type="button" onclick={() => (activeInfoModal = 'privacy')} class="hover:text-white transition-colors cursor-pointer">
+            Kebijakan Privasi
           </button>
         </div>
       </div>
-    </section>
-  </main>
 
-  <footer class="section-footer border-t border-neutral-border bg-neutral-subtle py-12">
-    <div class="max-w-6xl mx-auto px-6 lg:px-10">
-      <div class="grid grid-cols-2 md:grid-cols-12 gap-8 pb-10 border-b border-neutral-border">
-        <div class="col-span-2 md:col-span-4 space-y-3">
-          <BrandLogo size="sm" />
-          <p class="text-xs text-neutral-secondary leading-relaxed max-w-xs">
-            Platform shared hosting &amp; Cloud VPS KVM dengan auto-deploy Git dan penagihan transparan berbasis pemakaian.
-          </p>
+      <!-- Bottom Giant Display Brand Lockup (Full-width balanced left to right) -->
+      <div class="mt-12 flex items-center justify-between gap-[2.8cqw] select-none" style="container-type: inline-size;">
+        <!-- Gaya B: Purple Folded Emblem + Web's Exact Starship Rocket -->
+        <div class="shrink-0">
+          <svg class="w-[14.5cqw] h-[14.5cqw]" viewBox="0 0 180 180" fill="none" aria-hidden="true">
+            <path d="M0 0H108C147.765 0 180 32.2355 180 72V180H0V0Z" fill="#7C3AED" />
+            <g transform="translate(86 92) rotate(40) scale(6.4) translate(-16 -16)">
+              <path d="M12.1 15.2L8.2 20.1L13 19.4Z" fill="#22D3EE" />
+              <path d="M19.9 15.2L23.8 20.1L19 19.4Z" fill="#22D3EE" />
+              <path
+                d="M16 4.8C16 4.8 20.3 9.4 20.3 15.2C20.3 17.7 19.4 19.5 18.4 20.8H13.6C12.6 19.5 11.7 17.7 11.7 15.2C11.7 9.4 16 4.8 16 4.8Z"
+                fill="#FFFFFF"
+              />
+              <circle cx="16" cy="13.1" r="2.2" fill="#7C3AED" />
+              <path d="M14.2 21.4H17.8L16 26.5Z" fill="#22D3EE" />
+            </g>
+          </svg>
         </div>
 
-        <div class="col-span-1 md:col-span-2 space-y-2.5 text-xs">
-          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Navigasi</div>
-          <ul class="space-y-2 text-neutral-secondary">
-            <li><a href="#cara-kerja" class="hover:text-brand-red">Cara Kerja</a></li>
-            <li><a href="#fitur" class="hover:text-brand-red">Keunggulan</a></li>
-            <li><a href="#harga" class="hover:text-brand-red">Harga</a></li>
-            <li><a href="#faq" class="hover:text-brand-red">FAQ</a></li>
-          </ul>
+        <!-- Giant Wordmark -->
+        <div class="flex-1 min-w-0 flex justify-end">
+          <span class="block font-extrabold tracking-[-0.045em] leading-[0.84] text-white whitespace-nowrap" style="font-size: 19.6cqw;">
+            SSPanel<span class="text-[#7C3AED]">.</span>
+          </span>
         </div>
-
-        <div class="col-span-1 md:col-span-3 space-y-2.5 text-xs">
-          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Produk</div>
-          <ul class="space-y-2 text-neutral-secondary">
-            <li><a href="#harga" class="hover:text-brand-red">Shared Hosting</a></li>
-            <li><a href="#vps-plans" class="hover:text-brand-red">Cloud VPS KVM</a></li>
-            <li><a href="#fitur" class="hover:text-brand-red">Auto-Deploy Git</a></li>
-            <li><button type="button" onclick={() => goPortal('projects')} class="hover:text-brand-red cursor-pointer text-left">Managed Database</button></li>
-          </ul>
-        </div>
-
-        <div class="col-span-2 md:col-span-3 space-y-2.5 text-xs">
-          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Dukungan &amp; Legal</div>
-          <ul class="space-y-2 text-neutral-secondary">
-            <li><button type="button" onclick={() => (activeInfoModal = 'docs')} class="hover:text-brand-red cursor-pointer text-left">Dokumentasi</button></li>
-            <li><button type="button" onclick={() => (activeInfoModal = 'sla')} class="hover:text-brand-red cursor-pointer text-left">Status Layanan &amp; SLA 99.9%</button></li>
-            <li><button type="button" onclick={() => (activeInfoModal = 'terms')} class="hover:text-brand-red cursor-pointer text-left">Syarat &amp; Ketentuan</button></li>
-            <li><button type="button" onclick={() => (activeInfoModal = 'privacy')} class="hover:text-brand-red cursor-pointer text-left">Kebijakan Privasi</button></li>
-            <li><button type="button" onclick={() => (activeInfoModal = 'support')} class="hover:text-brand-red cursor-pointer text-left">Hubungi Support</button></li>
-          </ul>
-        </div>
-      </div>
-
-      <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-secondary">
-        <span>© 2026 SSPanel Cloud Hosting. Seluruh hak cipta dilindungi.</span>
-        <span class="font-mono text-[11px] text-neutral-secondary">SLA Target 99.9% · SSL Otomatis</span>
       </div>
     </div>
   </footer>
@@ -1127,12 +1198,6 @@
     background-color: #f8fafc;
   }
 
-  .section-cta {
-    position: relative;
-    overflow: hidden;
-    background-color: #0a0a12;
-  }
-
   .workflow-card {
     position: relative;
     border-top: 3px solid rgba(34, 211, 238, 0.85);
@@ -1157,10 +1222,6 @@
 
   .faq-item {
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  }
-
-  .section-footer {
-    border-top: 4px solid #7c3aed;
   }
 
   .section-footer a {
