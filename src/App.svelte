@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from './lib/store.svelte';
+  import { starshipStore } from './lib/store.svelte';
   import LandingPage from './lib/components/LandingPage.svelte';
   import LoginPage from './lib/components/LoginPage.svelte';
   import DashboardPage from './lib/components/DashboardPage.svelte';
@@ -23,7 +23,7 @@
     } else if (page === 'dashboard' && !window.location.hash.startsWith('#/dashboard/')) {
       requestedDashboardTab = 'overview';
     }
-    if (page === 'dashboard' && !sspanelStore.user) {
+    if (page === 'dashboard' && !starshipStore.user) {
       currentPage = 'login';
       if (typeof window !== 'undefined') window.location.hash = '#/login';
       return;
@@ -55,7 +55,7 @@
           requestedDashboardTab = seg;
         }
       }
-      if (!sspanelStore.user) {
+      if (!starshipStore.user) {
         currentPage = 'login';
         window.location.hash = '#/login';
       } else {
@@ -73,14 +73,14 @@
       isProcessingOAuth = true;
       void (async () => {
         try {
-          const cb = await sspanelStore.handleOAuthRedirectCallback();
+          const cb = await starshipStore.handleOAuthRedirectCallback();
           if (cb.handled && cb.page) {
             navigateTo(cb.page, cb.tab);
           }
           await Promise.allSettled([
-            sspanelStore.checkHealth(),
-            sspanelStore.refreshVPSPlans(),
-            sspanelStore.refreshPackages()
+            starshipStore.checkHealth(),
+            starshipStore.refreshVPSPlans(),
+            starshipStore.refreshPackages()
           ]);
         } finally {
           isProcessingOAuth = false;
@@ -88,7 +88,7 @@
       })();
       return;
     }
-    void sspanelStore.bootstrap();
+    void starshipStore.bootstrap();
   });
 
   $effect(() => {
@@ -101,34 +101,34 @@
 </script>
 
 <!-- Global Toast Notification -->
-{#if sspanelStore.toast}
+{#if starshipStore.toast}
   <div
     role="status"
     aria-live="polite"
-    class="fixed bottom-5 right-5 z-[60] max-w-sm rounded-2xl px-4 py-3 shadow-2xl border flex items-center gap-3 panel-enter {sspanelStore.toast.tone === 'error'
+    class="fixed bottom-5 right-5 z-[60] max-w-sm rounded-2xl px-4 py-3 shadow-2xl border flex items-center gap-3 panel-enter {starshipStore.toast.tone === 'error'
       ? 'bg-red-950 text-white border-red-700'
-      : sspanelStore.toast.tone === 'success'
+      : starshipStore.toast.tone === 'success'
         ? 'bg-neutral-dark text-white border-emerald-500/40'
         : 'bg-neutral-dark text-white border-slate-700'}"
   >
     <span
-      class="material-symbols-outlined text-[20px] flex-shrink-0 {sspanelStore.toast.tone === 'error'
+      class="material-symbols-outlined text-[20px] flex-shrink-0 {starshipStore.toast.tone === 'error'
         ? 'text-red-400'
-        : sspanelStore.toast.tone === 'success'
+        : starshipStore.toast.tone === 'success'
           ? 'text-emerald-400'
           : 'text-brand-orange'}"
       aria-hidden="true"
     >
-      {sspanelStore.toast.tone === 'error'
+      {starshipStore.toast.tone === 'error'
         ? 'error'
-        : sspanelStore.toast.tone === 'success'
+        : starshipStore.toast.tone === 'success'
           ? 'check_circle'
           : 'info'}
     </span>
-    <p class="text-xs sm:text-sm font-semibold leading-snug">{sspanelStore.toast.message}</p>
+    <p class="text-xs sm:text-sm font-semibold leading-snug">{starshipStore.toast.message}</p>
     <button
       type="button"
-      onclick={() => sspanelStore.dismissToast()}
+      onclick={() => starshipStore.dismissToast()}
       aria-label="Tutup notifikasi"
       class="ml-auto text-slate-400 hover:text-white cursor-pointer"
     >
