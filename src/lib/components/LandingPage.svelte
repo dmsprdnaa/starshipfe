@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import { formatIDR } from '../types';
   import BrandLogo from './BrandLogo.svelte';
   import FeatureArtwork from './FeatureArtwork.svelte';
@@ -21,7 +21,7 @@
     { title: string; subtitle: string; points: string[] }
   > = {
     docs: {
-      title: 'Dokumentasi Singkat SSPanel',
+      title: 'Dokumentasi Singkat StarShip',
       subtitle: 'Panduan cepat mulai deploy aplikasi web maupun Cloud VPS.',
       points: [
         '1. Hubungkan akun GitHub atau masukkan URL repository Git Anda.',
@@ -32,7 +32,7 @@
     },
     sla: {
       title: 'Status Layanan & SLA 99.9%',
-      subtitle: 'Komitmen keandalan infrastruktur node dan jaringan SSPanel.',
+      subtitle: 'Komitmen keandalan infrastruktur node dan jaringan StarShip.',
       points: [
         'Uptime target 99.9% untuk seluruh node Shared Hosting dan Cloud VPS KVM.',
         'Pemantauan kesehatan server, CPU, dan memori berjalan otomatis setiap saat.',
@@ -41,7 +41,7 @@
     },
     terms: {
       title: 'Syarat & Ketentuan Layanan',
-      subtitle: 'Ringkasan aturan penggunaan platform SSPanel Cloud Hosting.',
+      subtitle: 'Ringkasan aturan penggunaan platform StarShip Cloud Hosting.',
       points: [
         'Pengguna bertanggung jawab atas kode, konten, serta keamanan kredensial yang dijalankan.',
         'Penggunaan untuk aktivitas ilegal, spam, phishing, atau penyalahgunaan jaringan tidak diperbolehkan.',
@@ -50,18 +50,18 @@
     },
     privacy: {
       title: 'Kebijakan Privasi',
-      subtitle: 'Bagaimana SSPanel melindungi data akun dan rahasia aplikasi Anda.',
+      subtitle: 'Bagaimana StarShip melindungi data akun dan rahasia aplikasi Anda.',
       points: [
         'Environment variables dan API key dienkripsi serta disensor otomatis dari log publik.',
         'Data autentikasi (email, OAuth GitHub/Google) hanya digunakan untuk pengelolaan akun dan akses panel.',
-        'SSPanel tidak membagikan atau menjual data pengguna kepada pihak ketiga.'
+        'StarShip tidak membagikan atau menjual data pengguna kepada pihak ketiga.'
       ]
     },
     support: {
-      title: 'Hubungi Dukungan SSPanel',
+      title: 'Hubungi Dukungan StarShip',
       subtitle: 'Tim teknis siap membantu kendala deploy, domain, dan Cloud VPS.',
       points: [
-        'Email Support: support@sspanel.id (estimasi respons < 2 jam kerja).',
+        'Email Support: support@starship.id (estimasi respons < 2 jam kerja).',
         'Bantuan migrasi awal gratis untuk UMKM, pelajar, dan project baru.',
         'Masuk ke Dashboard untuk melihat riwayat deployment, log build, dan status server secara langsung.'
       ]
@@ -84,7 +84,7 @@
   }
 
   const sortedVpsPlans = $derived(
-    [...sspanelStore.vpsPlans].sort(
+    [...starshipStore.vpsPlans].sort(
       (a, b) => (a.hourly_rate_idr ?? a.price_idr) - (b.hourly_rate_idr ?? b.price_idr)
     )
   );
@@ -94,8 +94,8 @@
   onMount(() => {
     isScrolled = window.scrollY > 24;
     void Promise.allSettled([
-      sspanelStore.refreshVPSPlans(),
-      sspanelStore.refreshPackages()
+      starshipStore.refreshVPSPlans(),
+      starshipStore.refreshPackages()
     ]);
   });
 
@@ -199,12 +199,12 @@
   let openFaq = $state<number | null>(0);
   const faqs = [
     {
-      q: 'Bagaimana cara deploy website di SSPanel?',
+      q: 'Bagaimana cara deploy website di StarShip?',
       a: 'Cukup masuk dengan akun email, GitHub, atau Google, hubungkan repository Git Anda, pilih branch serta framework (Next.js, Vite, Svelte, Go, atau Static), lalu klik Deploy.'
     },
     {
       q: 'Framework apa saja yang didukung saat ini?',
-      a: 'SSPanel mendukung Next.js, Vite / React / Vue, Svelte / SvelteKit, Go Backend / Web, serta website statis HTML/CSS/JS. Pengaturan build dan environment variables dapat diatur langsung dari dashboard.'
+      a: 'StarShip mendukung Next.js, Vite / React / Vue, Svelte / SvelteKit, Go Backend / Web, serta website statis HTML/CSS/JS. Pengaturan build dan environment variables dapat diatur langsung dari dashboard.'
     },
     {
       q: 'Apakah mendukung auto-deploy setiap git push?',
@@ -222,7 +222,7 @@
 
   function goPortal(tab: 'projects' | 'vps' = 'projects') {
     isMobileNavOpen = false;
-    onNavigate(sspanelStore.user ? 'dashboard' : 'login', tab);
+    onNavigate(starshipStore.user ? 'dashboard' : 'login', tab);
   }
 
   function handleScroll() {
@@ -272,7 +272,7 @@
       </nav>
 
       <div class="flex items-center gap-2.5">
-        {#if sspanelStore.user}
+        {#if starshipStore.user}
           <button
             type="button"
             onclick={() => onNavigate('dashboard')}
@@ -339,7 +339,7 @@
             onclick={() => goPortal('projects')}
             class="w-full py-3 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm cursor-pointer"
           >
-            {sspanelStore.user ? 'Buka Dashboard' : 'Masuk / Mulai Deploy'}
+            {starshipStore.user ? 'Buka Dashboard' : 'Masuk / Mulai Deploy'}
           </button>
         </div>
       </div>
@@ -397,7 +397,7 @@
               onclick={() => goPortal('projects')}
               class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm sm:text-base shadow-glow transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
             >
-              <span>{sspanelStore.user ? 'Buka Dashboard' : 'Mulai Deploy'}</span>
+              <span>{starshipStore.user ? 'Buka Dashboard' : 'Mulai Deploy'}</span>
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
             </button>
             <a
@@ -412,14 +412,14 @@
         </div>
 
         <!-- Product Interface Preview Mockup -->
-        <div class="mt-12 sm:mt-14 max-w-4xl mx-auto" aria-label="Pratinjau antarmuka dashboard SSPanel">
+        <div class="mt-12 sm:mt-14 max-w-4xl mx-auto" aria-label="Pratinjau antarmuka dashboard StarShip">
           <div class="rounded-3xl bg-[#0A0A12] border border-[#2E2A4A] shadow-2xl overflow-hidden text-left">
             <div class="px-4 sm:px-6 py-3 bg-[#121222] border-b border-white/10 flex items-center justify-between gap-3">
               <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-rose-400/80" aria-hidden="true"></span>
                 <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80" aria-hidden="true"></span>
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80" aria-hidden="true"></span>
-                <span class="ml-2 text-[11px] font-mono text-slate-400 hidden sm:inline">app.sspanel.id/dashboard</span>
+                <span class="ml-2 text-[11px] font-mono text-slate-400 hidden sm:inline">app.starship.id/dashboard</span>
               </div>
               <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22D3EE]/15 border border-[#22D3EE]/35 text-[10px] font-mono font-semibold text-[#22D3EE]">
                 <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
@@ -441,7 +441,7 @@
                     </div>
                     <div class="min-w-0">
                       <div class="text-sm font-bold text-white truncate">toko-nusantara-web</div>
-                      <div class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">toko-nusantara.sspanel.id · Next.js</div>
+                      <div class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">toko-nusantara.starship.id · Next.js</div>
                     </div>
                   </div>
                   <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold flex-shrink-0">
@@ -521,7 +521,7 @@
             Dari Repository ke Live URL<br class="hidden md:inline" /> dalam 3 Langkah
           </h2>
           <p class="mt-3 text-base text-neutral-secondary leading-relaxed max-w-2xl">
-            Tidak perlu setup Nginx, sertifikat SSL manual, atau konfigurasi server yang rumit. Fokus ke kode, biarkan SSPanel mengelola proses deploy Anda.
+            Tidak perlu setup Nginx, sertifikat SSL manual, atau konfigurasi server yang rumit. Fokus ke kode, biarkan StarShip mengelola proses deploy Anda.
           </p>
         </div>
 
@@ -566,7 +566,7 @@
               </div>
               <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-mono font-semibold text-emerald-700">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
-                *.sspanel.id
+                *.starship.id
               </span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
@@ -632,7 +632,7 @@
               <div class="space-y-2 max-w-sm">
                 <h3 class="text-xl font-extrabold text-neutral-dark">Domain &amp; SSL Otomatis</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Setiap project langsung mendapat URL siap pakai (<code>nama-app.sspanel.id</code>) atau custom domain milikmu sendiri lengkap dengan SSL gratis.
+                  Setiap project langsung mendapat URL siap pakai (<code>nama-app.starship.id</code>) atau custom domain milikmu sendiri lengkap dengan SSL gratis.
                 </p>
               </div>
               <FeatureArtwork variant="routing" />
@@ -642,12 +642,12 @@
       </div>
     </section>
 
-    <!-- PRICING (Paket SSPanel: Pemula, Menengah, VPS) -->
+    <!-- PRICING (Paket StarShip: Pemula, Menengah, VPS) -->
     <section id="harga" class="section-pricing relative pt-28 pb-14 lg:pt-32 lg:pb-20">
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
         <div class="text-center max-w-2xl mx-auto">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
-            Paket Shared Hosting &amp; Cloud VPS SSPanel
+            Paket Shared Hosting &amp; Cloud VPS StarShip
           </h2>
           <p class="mt-3 text-base text-neutral-secondary">
             Mulai dari Rp 20.000/bulan untuk UMKM &amp; pelajar hingga Cloud VPS KVM dengan sistem bayar fleksibel per jam.
@@ -655,7 +655,7 @@
         </div>
 
         <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-          {#each sspanelStore.hostingPackages as pkg (pkg.id)}
+          {#each starshipStore.hostingPackages as pkg (pkg.id)}
             <div
               class="pricing-card h-full rounded-3xl bg-white p-7 flex flex-col {pkg.popular
                 ? 'border-2 border-brand-red shadow-card'
@@ -837,7 +837,7 @@
             Pertanyaan yang Sering Diajukan
           </h2>
           <p class="mt-3 text-base text-neutral-secondary">
-            Jawaban cepat seputar alur deploy, framework, dan keamanan environment di SSPanel.
+            Jawaban cepat seputar alur deploy, framework, dan keamanan environment di StarShip.
           </p>
         </div>
 
@@ -896,11 +896,11 @@
         <!-- Center Column: Follow / Contact & Social Tiles -->
         <div class="flex flex-col items-start md:items-center text-left md:text-center">
           <h3 class="text-[14px] font-semibold text-white tracking-wide mb-4">Terhubung</h3>
-          <a href="mailto:support@sspanel.id" class="text-[14px] text-[#9D96B8] hover:text-white transition-colors">
-            support@sspanel.id
+          <a href="mailto:support@starship.id" class="text-[14px] text-[#9D96B8] hover:text-white transition-colors">
+            support@starship.id
           </a>
           <p class="mt-1 text-[14px] text-[#9D96B8]">
-            app.sspanel.id · SLA 99.9%
+            app.starship.id · SLA 99.9%
           </p>
 
           <!-- 4 Rounded-Square Dark Surface Icon Tiles -->
@@ -909,7 +909,7 @@
             <button
               type="button"
               onclick={() => (activeInfoModal = 'support')}
-              aria-label="GitHub & Dukungan SSPanel"
+              aria-label="GitHub & Dukungan StarShip"
               class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -920,7 +920,7 @@
             <button
               type="button"
               onclick={() => (activeInfoModal = 'support')}
-              aria-label="Komunitas Discord SSPanel"
+              aria-label="Komunitas Discord StarShip"
               class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -931,7 +931,7 @@
             <button
               type="button"
               onclick={() => (activeInfoModal = 'docs')}
-              aria-label="Dokumentasi & Info SSPanel"
+              aria-label="Dokumentasi & Info StarShip"
               class="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1A162B] border border-[#2A2442] text-white hover:border-[#7C3AED] hover:bg-[#7C3AED]/20 transition-all cursor-pointer"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -972,7 +972,7 @@
               onclick={() => goPortal('projects')}
               class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs sm:text-sm font-bold shadow-md shadow-[#7C3AED]/25 transition-colors cursor-pointer"
             >
-              <span>{sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}</span>
+              <span>{starshipStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}</span>
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
             </button>
           </div>
@@ -981,7 +981,7 @@
 
       <!-- Middle Bar: Copyright & Legal Links -->
       <div class="mt-16 pt-6 border-t border-[#2A2442] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#9D96B8]">
-        <p>&copy; 2026 SSPanel Cloud Hosting. Seluruh hak cipta dilindungi.</p>
+        <p>&copy; 2026 StarShip Cloud Hosting. Seluruh hak cipta dilindungi.</p>
         <div class="flex items-center gap-6">
           <button type="button" onclick={() => (activeInfoModal = 'terms')} class="hover:text-white transition-colors cursor-pointer">
             Syarat &amp; Ketentuan
@@ -1013,8 +1013,8 @@
 
         <!-- Giant Wordmark -->
         <div class="flex-1 min-w-0 flex justify-end">
-          <span class="block font-extrabold tracking-[-0.045em] leading-[0.84] text-white whitespace-nowrap" style="font-size: 19.6cqw;">
-            SSPanel<span class="text-[#7C3AED]">.</span>
+          <span class="block font-extrabold tracking-[-0.045em] leading-[0.84] text-white whitespace-nowrap" style="font-size: 17.6cqw;">
+            StarShip<span class="text-[#7C3AED]">.</span>
           </span>
         </div>
       </div>
