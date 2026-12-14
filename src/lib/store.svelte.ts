@@ -3,6 +3,7 @@ import type {
   BillingOverview,
   DashboardStats,
   DatabaseEngine,
+  DatabaseSchemaResult,
   Deployment,
   GitHubBranch,
   GitHubRepo,
@@ -13,6 +14,7 @@ import type {
   Project,
   ProjectDomain,
   PurchaseVPSResult,
+  SQLExecutionResult,
   TerminalResult,
   User,
   VPSAction,
@@ -31,7 +33,7 @@ import {
   isVPSTransitioning
 } from './types';
 
-const SESSION_KEY = 'sspanel_session_v1';
+const SESSION_KEY = 'starship_session_v1';
 
 interface PersistedSession {
   apiBaseUrl: string;
@@ -79,7 +81,7 @@ function loadSession(): PersistedSession {
   }
 }
 
-class SSPanelStore {
+class StarShipStore {
   apiBaseUrl = $state<string>(DEFAULT_CONTROL_PLANE_URL);
   token = $state<string | null>(null);
   githubAccessToken = $state<string>('');
@@ -247,7 +249,7 @@ class SSPanelStore {
       this.token = auth.token;
       this.user = auth.user;
       this.persistSession();
-      this.notify(`Akun SSPanel terdaftar: ${auth.user.name}`, 'success');
+      this.notify(`Akun StarShip terdaftar: ${auth.user.name}`, 'success');
       await this.refreshDashboard();
       return { ok: true };
     } catch (err) {
@@ -294,7 +296,7 @@ class SSPanelStore {
     }
   }
 
-  async getGoogleOAuthURL(state = 'sspanel_google_oauth'): Promise<{ url?: string; error?: string }> {
+  async getGoogleOAuthURL(state = 'starship_google_oauth'): Promise<{ url?: string; error?: string }> {
     try {
       const res = await controlPlaneApi.getGoogleAuthUrl(this.apiBaseUrl, state);
       return { url: res.auth_url };
@@ -345,7 +347,7 @@ class SSPanelStore {
     }
   }
 
-  async getGitHubOAuthURL(state = 'sspanel_gh_login'): Promise<{ url?: string; error?: string }> {
+  async getGitHubOAuthURL(state = 'starship_gh_login'): Promise<{ url?: string; error?: string }> {
     try {
       const res = await controlPlaneApi.getGitHubAuthUrl(this.apiBaseUrl, state);
       return { url: res.auth_url };
@@ -375,7 +377,7 @@ class SSPanelStore {
 
     // Clear one-time OAuth query parameters immediately so refreshes won't re-submit them
     const cleanTarget =
-      state === 'sspanel_gh_connect'
+      state === 'starship_gh_connect'
         ? '#/dashboard/projects'
         : oauthError
           ? '#/login'
@@ -392,7 +394,7 @@ class SSPanelStore {
       return { handled: false };
     }
 
-    if (state === 'sspanel_gh_connect' && this.token) {
+    if (state === 'starship_gh_connect' && this.token) {
       const res = await this.connectGitHubIntegration(code);
       if (!res.ok) {
         const msg = res.error || 'Gagal menghubungkan akun GitHub.';
@@ -402,7 +404,7 @@ class SSPanelStore {
       return { handled: true, page: 'dashboard', tab: 'projects' };
     }
 
-    if (state.startsWith('sspanel_google')) {
+    if (state.startsWith('starship_google')) {
       const res = await this.signInWithGoogle({ code });
       if (!res.ok) {
         const msg = res.error || 'Autentikasi Google OAuth gagal.';
@@ -453,7 +455,7 @@ class SSPanelStore {
 
   signOut() {
     this.clearAuthState();
-    this.notify('Kamu telah keluar dari SSPanel.', 'info');
+    this.notify('Kamu telah keluar dari StarShip.', 'info');
   }
 
   latestDeploymentFor(projectId: string): Deployment | undefined {
@@ -1048,9 +1050,40 @@ class SSPanelStore {
     }
   }
 
+  async getDatabaseSchema(
+    dbId: string
+  ): Promise<{ data?: DatabaseSchemaResult; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const data = await controlPlaneApi.getDatabaseSchema(this.apiBaseUrl, this.token, dbId);
+      return { data };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Gagal memuat schema database.' };
+    }
+  }
+
+  async executeDatabaseSQL(
+    dbId: string,
+    query: string
+  ): Promise<{ result?: SQLExecutionResult; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const result = await controlPlaneApi.executeDatabaseSQL(
+        this.apiBaseUrl,
+        this.token,
+        dbId,
+        query
+      );
+      return { result };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Eksekusi SQL gagal.' };
+    }
+  }
+
   async execProjectTerminal(
     projectId: string,
-    command: string
+    command: string,
+    opts?: { cwd?: string; stdin?: string; timeout_seconds?: number }
   ): Promise<{ result?: TerminalResult; error?: string }> {
     if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
     try {
@@ -1058,7 +1091,8 @@ class SSPanelStore {
         this.apiBaseUrl,
         this.token,
         projectId,
-        command
+        command,
+        opts
       );
       return { result };
     } catch (err) {
@@ -1317,4 +1351,4 @@ class SSPanelStore {
   }
 }
 
-export const sspanelStore = new SSPanelStore();
+export const starshipStore = new StarShipStore();
