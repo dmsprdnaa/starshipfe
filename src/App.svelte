@@ -12,9 +12,48 @@
     | 'databases'
     | 'vps'
     | 'billing'
-    | 'profile';
-  let currentPage = $state<PageRoute>('landing');
-  let requestedDashboardTab = $state<DashboardTab>('overview');
+    | 'profile'
+    | 'deployments'
+    | 'nodes'
+    | 'docs';
+  const DASHBOARD_TABS: DashboardTab[] = [
+    'overview',
+    'projects',
+    'databases',
+    'vps',
+    'billing',
+    'profile',
+    'deployments',
+    'nodes',
+    'docs'
+  ];
+  function resolveInitialRoute(): { page: PageRoute; tab: DashboardTab; shouldRedirectLogin: boolean } {
+    if (typeof window === 'undefined') {
+      return { page: 'landing', tab: 'overview', shouldRedirectLogin: false };
+    }
+    const hash = window.location.hash;
+    if (hash === '#/login' || hash === '#login') {
+      return { page: 'login', tab: 'overview', shouldRedirectLogin: false };
+    }
+    if (hash === '#/dashboard' || hash === '#dashboard' || hash.startsWith('#/dashboard/')) {
+      let tab: DashboardTab = 'overview';
+      if (hash.startsWith('#/dashboard/')) {
+        const seg = hash.replace('#/dashboard/', '') as DashboardTab;
+        if (DASHBOARD_TABS.includes(seg)) {
+          tab = seg;
+        }
+      }
+      if (!starshipStore.user) {
+        return { page: 'login', tab, shouldRedirectLogin: true };
+      }
+      return { page: 'dashboard', tab, shouldRedirectLogin: false };
+    }
+    return { page: 'landing', tab: 'overview', shouldRedirectLogin: false };
+  }
+
+  const initialRoute = resolveInitialRoute();
+  let currentPage = $state<PageRoute>(initialRoute.page);
+  let requestedDashboardTab = $state<DashboardTab>(initialRoute.tab);
   let isProcessingOAuth = $state(false);
 
   function navigateTo(page: PageRoute, tab?: DashboardTab) {
@@ -45,24 +84,11 @@
 
   function syncHashRoute() {
     if (typeof window === 'undefined') return;
-    const hash = window.location.hash;
-    if (hash === '#/login' || hash === '#login') {
-      currentPage = 'login';
-    } else if (hash === '#/dashboard' || hash === '#dashboard' || hash.startsWith('#/dashboard/')) {
-      if (hash.startsWith('#/dashboard/')) {
-        const seg = hash.replace('#/dashboard/', '') as DashboardTab;
-        if (['overview', 'projects', 'databases', 'vps', 'billing', 'profile'].includes(seg)) {
-          requestedDashboardTab = seg;
-        }
-      }
-      if (!starshipStore.user) {
-        currentPage = 'login';
-        window.location.hash = '#/login';
-      } else {
-        currentPage = 'dashboard';
-      }
-    } else {
-      currentPage = 'landing';
+    const resolved = resolveInitialRoute();
+    requestedDashboardTab = resolved.tab;
+    currentPage = resolved.page;
+    if (resolved.shouldRedirectLogin && window.location.hash !== '#/login') {
+      window.location.hash = '#/login';
     }
   }
 

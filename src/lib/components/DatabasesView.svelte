@@ -5,7 +5,8 @@
     DatabaseEngine,
     ManagedDatabase,
     SQLExecutionResult,
-    SQLTableSummary
+    SQLTableSummary,
+    UpdateDatabaseInput
   } from '../types';
   import StatusBadge from './StatusBadge.svelte';
 
@@ -17,6 +18,17 @@
   let isCreating = $state(false);
   let revealPasswords = $state<Record<string, boolean>>({});
   let attachTargets = $state<Record<string, string>>({});
+  let redeployNoticeByDb = $state<Record<string, string>>({});
+
+  // Edit Database Modal state
+  let editingDb = $state<ManagedDatabase | null>(null);
+  let editName = $state('');
+  let editStorageGb = $state(1);
+  let editProjectId = $state('');
+  let editPasswordMode = $state<'keep' | 'rotate' | 'manual'>('keep');
+  let editNewPassword = $state('');
+  let editError = $state('');
+  let isSavingEdit = $state(false);
 
   // SQL Editor Workspace state
   let activeDbId = $state<string>('');
@@ -102,6 +114,7 @@
     const res = await starshipStore.getDatabaseSchema(dbId);
     isLoadingSchema = false;
     if (res.data) {
+      sqlError = '';
       sqlTables = res.data.tables ?? [];
       engineMode = res.data.engine_mode || 'managed-sandbox';
     } else if (res.error) {
@@ -233,7 +246,114 @@
       [id]: !revealPasswords[id]
     };
   }
+
+  function openEditModal(db: ManagedDatabase) {
+    editingDb = db;
+    editName = db.name;
+    editStorageGb = db.storage_gb || 1;
+    editProjectId = db.project_id ?? '';
+    editPasswordMode = 'keep';
+    editNewPassword = '';
+    editError = '';
+  }
+
+  function closeEditModal() {
+    if (isSavingEdit) return;
+    editingDb = null;
+    editError = '';
+  }
+
+  async function handleSaveEdit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!editingDb || isSavingEdit) return;
+    editError = '';
+
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      editError = 'Nama database tidak boleh kosong.';
+      return;
+    }
+
+    const nextStorage = Math.round(Number(editStorageGb));
+    if (!Number.isFinite(nextStorage) || nextStorage < 1 || nextStorage > 50) {
+      editError = 'Kapasitas storage harus antara 1 sampai 50 GB.';
+      return;
+    }
+
+    const payload: UpdateDatabaseInput = {};
+    if (cleanName !== editingDb.name) {
+      payload.name = cleanName;
+    }
+    if (nextStorage !== editingDb.storage_gb) {
+      payload.storage_gb = nextStorage;
+    }
+
+    const prevProjectId = editingDb.project_id ?? '';
+    if (editProjectId !== prevProjectId) {
+      payload.project_id = editProjectId;
+    }
+
+    if (editPasswordMode === 'rotate') {
+      payload.rotate_password = true;
+    } else if (editPasswordMode === 'manual') {
+      if (editNewPassword.length < 8) {
+        editError = 'Password baru minimal 8 karakter.';
+        return;
+      }
+      payload.new_password = editNewPassword;
+    }
+
+    if (Object.keys(payload).length === 0) {
+      editError = 'Belum ada perubahan yang dipilih.';
+      return;
+    }
+
+    isSavingEdit = true;
+    const targetDbId = editingDb.id;
+    const res = await starshipStore.updateDatabase(targetDbId, payload);
+    isSavingEdit = false;
+
+    if (res.error) {
+      editError = res.error;
+      return;
+    }
+
+    const projectChanged = editProjectId !== prevProjectId;
+    const passwordChanged = editPasswordMode !== 'keep';
+    if (res.db && (projectChanged || (passwordChanged && (res.db.project_id || prevProjectId)))) {
+      redeployNoticeByDb = {
+        ...redeployNoticeByDb,
+        [res.db.id]:
+          editProjectId === '' && prevProjectId
+            ? 'Database di-detach & env DB_* dibersihkan dari project lama. Klik Redeploy pada project tersebut agar container berhenti memakai kredensial lama.'
+            : 'Env DATABASE_URL & DB_* pada project terkait diperbarui. Klik Redeploy pada project tersebut agar container mendapat env terbaru.'
+      };
+    }
+
+    editingDb = null;
+  }
+
+  async function handleAttachProject(dbId: string) {
+    const targetProjectId = attachTargets[dbId];
+    if (!targetProjectId) return;
+    const ok = await starshipStore.attachDatabase(dbId, targetProjectId);
+    if (ok) {
+      redeployNoticeByDb = {
+        ...redeployNoticeByDb,
+        [dbId]:
+          'DATABASE_URL & DB_* sudah disuntikkan ke project. Klik Redeploy pada project tersebut agar container aplikasi membaca env terbaru.'
+      };
+    }
+  }
 </script>
+
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && editingDb) {
+      closeEditModal();
+    }
+  }}
+/>
 
 <div class="space-y-8 panel-enter">
   <!-- Header & Quota Summary -->
@@ -418,7 +538,15 @@
                 </p>
               </div>
 
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onclick={() => openEditModal(db)}
+                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer transition-colors"
+                >
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
+                  <span>Edit</span>
+                </button>
                 <button
                   type="button"
                   onclick={() => openSQLEditor(db)}
@@ -438,10 +566,15 @@
                 <span class="material-symbols-outlined text-[17px] animate-spin text-amber-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
                 <span>Job <code class="font-mono">db.create</code> dikirim ke Redis <code class="font-mono">serverless:cmd</code> — menunggu worker Data Plane membuat database &amp; user...</span>
               </div>
+            {:else if db.status === 'updating'}
+              <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex items-center gap-2.5 text-xs font-semibold text-blue-900">
+                <span class="material-symbols-outlined text-[17px] animate-spin text-blue-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
+                <span>Job <code class="font-mono">db.update</code> dikirim ke Redis <code class="font-mono">serverless:cmd</code> — menunggu worker Data Plane memperbarui password atau kapasitas database...</span>
+              </div>
             {:else if db.status === 'error'}
               <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs">
-                <div class="font-extrabold text-red-900">Gagal memprovisi database di Data Plane</div>
-                <p class="font-mono text-red-800 break-words">{db.last_error || 'Provisioning database gagal.'}</p>
+                <div class="font-extrabold text-red-900">Gagal memprovisi / memperbarui database di Data Plane</div>
+                <p class="font-mono text-red-800 break-words">{db.last_error || 'Operasi database gagal.'}</p>
               </div>
             {/if}
 
@@ -509,7 +642,7 @@
                     <button
                       type="button"
                       disabled={!attachTargets[db.id]}
-                      onclick={() => attachTargets[db.id] && starshipStore.attachDatabase(db.id, attachTargets[db.id])}
+                      onclick={() => handleAttachProject(db.id)}
                       class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red disabled:opacity-45 text-white text-xs font-bold cursor-pointer"
                     >
                       Inject Env
@@ -526,6 +659,18 @@
                 Hapus DB
               </button>
             </div>
+
+            {#if redeployNoticeByDb[db.id]}
+              <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950 font-medium">
+                <span class="material-symbols-outlined text-[16px] text-amber-700 flex-shrink-0 mt-0.5" aria-hidden="true">info</span>
+                <span>{redeployNoticeByDb[db.id]}</span>
+              </div>
+            {:else if linkedProject}
+              <p class="text-[11px] text-neutral-secondary flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[14px] text-neutral-secondary flex-shrink-0" aria-hidden="true">tips_and_updates</span>
+                <span>Setelah attach, mengganti password DB, atau detach, klik <strong class="text-neutral-dark">Redeploy</strong> pada project <strong class="text-neutral-dark">{linkedProject.name}</strong> agar container memakai env terbaru.</span>
+              </p>
+            {/if}
           </article>
         {/each}
       {/if}
@@ -572,6 +717,9 @@
           >
             mode: {engineMode}
           </span>
+          {#if selectedDb.status !== 'ready'}
+            <StatusBadge status={selectedDb.status} />
+          {/if}
         </div>
       </div>
 
@@ -825,3 +973,164 @@
     </section>
   {/if}
 </div>
+
+{#if editingDb}
+  <div
+    class="fixed inset-0 z-50 bg-neutral-dark/55 backdrop-blur-sm flex items-center justify-center p-4"
+    role="presentation"
+    onclick={(e) => {
+      if (e.target === e.currentTarget) closeEditModal();
+    }}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-db-modal-title"
+      class="w-full max-w-lg bg-white rounded-3xl border border-neutral-border shadow-2xl p-6 space-y-5 panel-enter"
+    >
+      <div class="flex items-start justify-between gap-3 border-b border-neutral-border pb-4">
+        <div>
+          <h2 id="edit-db-modal-title" class="text-lg font-extrabold text-neutral-dark">
+            Edit Database <span class="font-mono text-brand-red">{editingDb.name}</span>
+          </h2>
+          <p class="text-xs text-neutral-secondary mt-0.5">
+            {editingDb.engine.toUpperCase()} {editingDb.version} • hanya field yang berubah yang dikirim ke Control Plane.
+          </p>
+        </div>
+        <button
+          type="button"
+          onclick={closeEditModal}
+          disabled={isSavingEdit}
+          aria-label="Tutup modal edit database"
+          class="p-1.5 rounded-xl text-neutral-secondary hover:text-neutral-dark hover:bg-neutral-subtle cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <form onsubmit={handleSaveEdit} class="space-y-4" novalidate>
+        {#if editError}
+          <div role="alert" class="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 flex items-start gap-2">
+            <span class="material-symbols-outlined text-[18px] flex-shrink-0" aria-hidden="true">error</span>
+            <span>{editError}</span>
+          </div>
+        {/if}
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="edit-db-name" class="block text-xs font-bold text-neutral-dark mb-1.5">Nama Database</label>
+            <input
+              id="edit-db-name"
+              type="text"
+              bind:value={editName}
+              class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
+            />
+          </div>
+          <div>
+            <label for="edit-db-storage" class="block text-xs font-bold text-neutral-dark mb-1.5">Kapasitas (GB)</label>
+            <input
+              id="edit-db-storage"
+              type="number"
+              min="1"
+              max="50"
+              bind:value={editStorageGb}
+              class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label for="edit-db-project" class="block text-xs font-bold text-neutral-dark mb-1.5">Koneksi Project (<code class="font-mono">project_id</code>)</label>
+          <select
+            id="edit-db-project"
+            bind:value={editProjectId}
+            class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
+          >
+            <option value="">Standalone (Lepas koneksi project)</option>
+            {#each starshipStore.projects as prj (prj.id)}
+              <option value={prj.id}>{prj.name}</option>
+            {/each}
+          </select>
+          <p class="text-[11px] text-neutral-secondary mt-1">
+            Memilih <em>Standalone</em> akan melepas DB dari project dan membersihkan <code class="font-mono">DATABASE_URL</code> &amp; <code class="font-mono">DB_*</code> dari env project lama.
+          </p>
+        </div>
+
+        <div class="space-y-2.5 pt-1">
+          <span class="block text-xs font-bold text-neutral-dark">Password Database (Opsional)</span>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Mode perubahan password database">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={editPasswordMode === 'keep'}
+              onclick={() => (editPasswordMode = 'keep')}
+              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'keep'
+                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
+                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
+            >
+              Tetap sama
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={editPasswordMode === 'rotate'}
+              onclick={() => (editPasswordMode = 'rotate')}
+              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'rotate'
+                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
+                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
+            >
+              Rotate acak
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={editPasswordMode === 'manual'}
+              onclick={() => (editPasswordMode = 'manual')}
+              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'manual'
+                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
+                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
+            >
+              Isi manual
+            </button>
+          </div>
+
+          {#if editPasswordMode === 'rotate'}
+            <p class="text-[11px] text-neutral-secondary bg-neutral-subtle border border-neutral-border rounded-xl px-3 py-2">
+              Backend akan membuat password acak baru dan mengirim job <code class="font-mono">db.update</code> ke Redis.
+            </p>
+          {:else if editPasswordMode === 'manual'}
+            <div>
+              <label for="edit-db-password" class="sr-only">Password baru (minimal 8 karakter)</label>
+              <input
+                id="edit-db-password"
+                type="password"
+                bind:value={editNewPassword}
+                minlength="8"
+                placeholder="Minimal 8 karakter"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
+              />
+            </div>
+          {/if}
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-border">
+          <button
+            type="button"
+            onclick={closeEditModal}
+            disabled={isSavingEdit}
+            class="px-4 py-2 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={isSavingEdit}
+            class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold shadow-sm cursor-pointer"
+          >
+            {isSavingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}

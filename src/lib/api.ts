@@ -19,6 +19,7 @@ import type {
   SQLExecutionResult,
   TerminalResult,
   TickUsageResult,
+  UpdateDatabaseInput,
   User,
   VPSAction,
   VPSInstance,
@@ -392,6 +393,23 @@ export const controlPlaneApi = {
       token,
       body: input
     });
+  },
+
+  updateDatabase(
+    baseUrl: string,
+    token: string,
+    dbId: string,
+    input: UpdateDatabaseInput
+  ): Promise<ManagedDatabase> {
+    return request<ManagedDatabase>(
+      baseUrl,
+      `/api/v1/databases/${encodeURIComponent(dbId)}`,
+      {
+        method: 'PATCH',
+        token,
+        body: input
+      }
+    );
   },
 
   attachDatabase(

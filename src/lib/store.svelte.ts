@@ -16,6 +16,7 @@ import type {
   PurchaseVPSResult,
   SQLExecutionResult,
   TerminalResult,
+  UpdateDatabaseInput,
   User,
   VPSAction,
   VPSInstance,
@@ -824,15 +825,48 @@ class StarShipStore {
     }
   }
 
+  private async syncProjectsByIds(projectIds: Array<string | undefined>): Promise<Project[]> {
+    if (!this.token) return [];
+    const uniqueIds = Array.from(new Set(projectIds.filter((id): id is string => Boolean(id))));
+    if (uniqueIds.length === 0) return [];
+    const results = await Promise.allSettled(
+      uniqueIds.map((pid) => controlPlaneApi.getProject(this.apiBaseUrl, this.token as string, pid))
+    );
+    const refreshed: Project[] = [];
+    for (const res of results) {
+      if (res.status === 'fulfilled') {
+        const prj = res.value;
+        refreshed.push(prj);
+        this.projects = this.projects.map((p) => (p.id === prj.id ? prj : p));
+      }
+    }
+    return refreshed;
+  }
+
   async refreshDatabases(): Promise<void> {
     if (!this.token) return;
     this.isLoadingDatabases = true;
     try {
+      const prevTransitioning = new Map(
+        this.databases
+          .filter((d) => isDatabaseTransitioning(d.status))
+          .map((d) => [d.id, d.project_id])
+      );
       const res = await controlPlaneApi.listDatabases(this.apiBaseUrl, this.token);
       this.databases = res.databases ?? [];
       this.databaseQuotaUsed = res.quota_used;
       this.databaseQuotaMax = res.quota_max;
       this.syncDatabasePolling();
+
+      const completedProjectIds: Array<string | undefined> = [];
+      for (const db of this.databases) {
+        if (prevTransitioning.has(db.id) && !isDatabaseTransitioning(db.status)) {
+          completedProjectIds.push(prevTransitioning.get(db.id), db.project_id);
+        }
+      }
+      if (completedProjectIds.length > 0) {
+        await this.syncProjectsByIds(completedProjectIds);
+      }
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal memuat daftar database.', 'error');
     } finally {
@@ -895,6 +929,7 @@ class StarShipStore {
   async attachDatabase(dbId: string, projectId: string): Promise<boolean> {
     if (!this.token) return false;
     try {
+      const prevProjectId = this.databases.find((d) => d.id === dbId)?.project_id;
       const updated = await controlPlaneApi.attachDatabase(
         this.apiBaseUrl,
         this.token,
@@ -902,14 +937,10 @@ class StarShipStore {
         projectId
       );
       this.databases = this.databases.map((d) => (d.id === dbId ? updated : d));
-      const refreshedPrj = await controlPlaneApi.getProject(
-        this.apiBaseUrl,
-        this.token,
-        projectId
-      );
-      this.projects = this.projects.map((p) => (p.id === refreshedPrj.id ? refreshedPrj : p));
+      const refreshed = await this.syncProjectsByIds([prevProjectId, projectId]);
+      const targetPrj = refreshed.find((p) => p.id === projectId) ?? this.projects.find((p) => p.id === projectId);
       this.notify(
-        `DATABASE_URL & DB_* disuntikkan ke "${refreshedPrj.name}". Klik Redeploy agar container memakai env terbaru.`,
+        `DATABASE_URL & DB_* disuntikkan ke "${targetPrj?.name ?? projectId}". Klik Redeploy agar container memakai env terbaru.`,
         'success'
       );
       return true;
@@ -919,14 +950,67 @@ class StarShipStore {
     }
   }
 
+  async updateDatabase(
+    dbId: string,
+    input: UpdateDatabaseInput
+  ): Promise<{ db?: ManagedDatabase; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const prevProjectId = this.databases.find((d) => d.id === dbId)?.project_id;
+      const updated = await controlPlaneApi.updateDatabase(
+        this.apiBaseUrl,
+        this.token,
+        dbId,
+        input
+      );
+      this.databases = this.databases.map((d) => (d.id === dbId ? updated : d));
+      this.syncDatabasePolling();
+
+      await this.syncProjectsByIds([prevProjectId, updated.project_id]);
+
+      const touchedPassword = Boolean(input.rotate_password || input.new_password);
+      const detachedProject = input.project_id === '' && Boolean(prevProjectId);
+      const changedProject =
+        input.project_id !== undefined && input.project_id !== '' && input.project_id !== prevProjectId;
+      const needsRedeployReminder =
+        detachedProject || changedProject || (touchedPassword && Boolean(updated.project_id || prevProjectId));
+
+      if (updated.status.toLowerCase() === 'updating') {
+        this.notify(
+          `Job db.update "${updated.name}" dikirim ke Redis.${needsRedeployReminder ? ' Klik Redeploy pada project terkait setelah selesai.' : ''}`,
+          'info'
+        );
+      } else {
+        this.notify(
+          `Database "${updated.name}" diperbarui.${needsRedeployReminder ? ' Klik Redeploy pada project terkait agar container memakai env terbaru.' : ''}`,
+          'success'
+        );
+      }
+      return { db: updated };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui database.';
+      this.notify(msg, 'error');
+      return { error: msg };
+    }
+  }
+
   async deleteDatabase(dbId: string): Promise<boolean> {
     if (!this.token) return false;
     try {
+      const prevProjectId = this.databases.find((d) => d.id === dbId)?.project_id;
       await controlPlaneApi.deleteDatabase(this.apiBaseUrl, this.token, dbId);
       this.databases = this.databases.filter((d) => d.id !== dbId);
       this.databaseQuotaUsed = this.databases.length;
-      await this.refreshWalletAndStats();
-      this.notify('Database berhasil dihapus.', 'info');
+      await Promise.allSettled([
+        this.syncProjectsByIds([prevProjectId]),
+        this.refreshWalletAndStats()
+      ]);
+      this.notify(
+        prevProjectId
+          ? 'Database dihapus & env DB_* dibersihkan dari project terkait. Klik Redeploy jika container masih berjalan.'
+          : 'Database berhasil dihapus.',
+        'info'
+      );
       return true;
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghapus database.', 'error');

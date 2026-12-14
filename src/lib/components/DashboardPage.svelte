@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, untrack } from 'svelte';
   import { starshipStore } from '../store.svelte';
   import {
     formatIDR,
@@ -37,17 +38,14 @@
     onNavigate
   }: {
     initialTab?: NavTab;
-    onNavigate: (
-      page: 'landing' | 'login' | 'dashboard',
-      tab?: 'overview' | 'projects' | 'databases' | 'vps' | 'billing' | 'profile'
-    ) => void;
+    onNavigate: (page: 'landing' | 'login' | 'dashboard', tab?: NavTab) => void;
   } = $props();
 
   const frameworkKeys = Object.keys(FRAMEWORK_META) as Framework[];
   const planKeys: PlanType[] = ['pemula', 'menengah', 'hobby', 'pro', 'team'];
 
-  let activeTab = $state<NavTab>('overview');
-  let syncedInitialTab = $state<NavTab | null>(null);
+  let activeTab = $state<NavTab>(untrack(() => initialTab));
+  let syncedInitialTab = $state<NavTab>(untrack(() => initialTab));
   $effect(() => {
     if (initialTab !== syncedInitialTab) {
       syncedInitialTab = initialTab;
@@ -70,6 +68,80 @@
   let sidebarCollapsed = $state(false);
   let isMobileSidebarOpen = $state(false);
   let isUserMenuOpen = $state(false);
+  let navContainerEl = $state<HTMLElement | null>(null);
+  let indicatorTop = $state(0);
+  let indicatorHeight = $state(0);
+  let indicatorReady = $state(false);
+  let indicatorAnimate = $state(false);
+  let shellTransitionsReady = $state(false);
+
+  onMount(() => {
+    let cancelled = false;
+    let raf1 = 0;
+    let raf2 = 0;
+
+    const enableAnimations = () => {
+      if (cancelled) return;
+      raf1 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        raf2 = window.requestAnimationFrame(() => {
+          if (cancelled) return;
+          syncNavIndicator();
+          shellTransitionsReady = true;
+          indicatorAnimate = true;
+        });
+      });
+    };
+
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(enableAnimations);
+    } else {
+      enableAnimations();
+    }
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  });
+
+  function syncNavIndicator() {
+    if (!navContainerEl) return;
+    const activeBtn = navContainerEl.querySelector<HTMLButtonElement>(`[data-nav-id="${activeTab}"]`);
+    if (!activeBtn) return;
+    const navRect = navContainerEl.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (btnRect.height === 0) return;
+    indicatorTop = btnRect.top - navRect.top;
+    indicatorHeight = btnRect.height;
+    if (!indicatorReady) {
+      indicatorReady = true;
+    }
+  }
+
+  $effect(() => {
+    void activeTab;
+    void sidebarCollapsed;
+    void isMobileSidebarOpen;
+    if (!navContainerEl) return;
+
+    syncNavIndicator();
+
+    const rafId = window.requestAnimationFrame(syncNavIndicator);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => syncNavIndicator());
+      ro.observe(navContainerEl);
+      const activeBtn = navContainerEl.querySelector<HTMLButtonElement>(`[data-nav-id="${activeTab}"]`);
+      if (activeBtn) ro.observe(activeBtn);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  });
 
   // Filters on Projects view
   let projectQuery = $state('');
@@ -109,11 +181,22 @@
     selectedDeploymentId = null;
     isMobileSidebarOpen = false;
     isUserMenuOpen = false;
+    if (typeof window !== 'undefined') {
+      const targetHash = tab === 'overview' ? '#/dashboard' : `#/dashboard/${tab}`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
     if (tab === 'overview') void starshipStore.refreshWalletAndStats();
     if (tab === 'databases') void starshipStore.refreshDatabases();
     if (tab === 'nodes') void starshipStore.refreshNodes();
     if (tab === 'billing') void Promise.allSettled([starshipStore.refreshWalletAndStats(), starshipStore.refreshPackages()]);
     if (tab === 'vps') void starshipStore.refreshVPS();
+  }
+
+  function openNewProject() {
+    switchTab('projects');
+    isCreatingProject = true;
   }
 
   function openProject(projectId: string, deploymentId: string | null = null) {
@@ -122,6 +205,9 @@
     selectedProjectId = projectId;
     selectedDeploymentId = deploymentId;
     isMobileSidebarOpen = false;
+    if (typeof window !== 'undefined' && window.location.hash !== '#/dashboard/projects') {
+      window.location.hash = '#/dashboard/projects';
+    }
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -188,32 +274,32 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="min-h-screen bg-neutral-subtle text-neutral-dark flex">
+<div class="dashboard-shell {shellTransitionsReady ? 'dashboard-shell--animated' : ''} min-h-screen text-neutral-dark flex">
   {#if isMobileSidebarOpen}
     <button
       type="button"
       onclick={() => (isMobileSidebarOpen = false)}
-      class="fixed inset-0 bg-neutral-dark/40 backdrop-blur-sm z-30 lg:hidden"
+      class="fixed inset-0 bg-neutral-dark/50 backdrop-blur-sm z-30 lg:hidden"
       aria-label="Tutup menu sidebar"
     ></button>
   {/if}
 
-  <!-- Sidebar -->
+  <!-- Sidebar (Pinterest Alternative Nav Bar Style, solid dark tanpa gradient) -->
   <aside
-    class="bg-white border-r border-neutral-border flex flex-col justify-between fixed inset-y-0 left-0 z-40 transition-all duration-200 {isMobileSidebarOpen
-      ? 'translate-x-0 w-64 shadow-2xl'
-      : '-translate-x-full lg:translate-x-0'} {sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-64'}"
+    class="dashboard-sidebar text-white flex flex-col justify-between fixed z-40 {isMobileSidebarOpen
+      ? 'dashboard-sidebar--mobile-open'
+      : ''} {sidebarCollapsed ? 'dashboard-sidebar--collapsed' : ''}"
   >
-    <div class="p-4 flex-1 overflow-y-auto space-y-6">
-      <div class="flex items-center {sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2">
+    <div class="flex-1 overflow-y-auto overflow-x-hidden py-4 flex flex-col gap-5">
+      <div class="px-4 flex items-center {sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2">
         <button
           type="button"
           onclick={() => onNavigate('landing')}
-          class="flex items-center group cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+          class="flex items-center group cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
           title="Kembali ke Beranda StarShip"
           aria-label="Kembali ke Beranda StarShip"
         >
-          <BrandLogo size="md" showText={!sidebarCollapsed} />
+          <BrandLogo size="md" showText={!sidebarCollapsed} inverted={true} />
         </button>
 
         {#if !sidebarCollapsed}
@@ -221,40 +307,41 @@
             type="button"
             onclick={() => (sidebarCollapsed = true)}
             aria-label="Kecilkan sidebar"
-            class="hidden lg:inline-flex min-w-[36px] min-h-[36px] items-center justify-center rounded-xl text-neutral-secondary hover:bg-neutral-subtle hover:text-neutral-dark cursor-pointer"
+            class="hidden lg:inline-flex w-8 h-8 rounded-full bg-[#1A162B] hover:bg-[#2A2442] text-white/90 items-center justify-center transition-colors cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
           </button>
         {/if}
       </div>
 
       {#if sidebarCollapsed}
-        <div class="hidden lg:flex justify-center">
+        <div class="hidden lg:flex justify-center px-3">
           <button
             type="button"
             onclick={() => (sidebarCollapsed = false)}
             aria-label="Lebarkan sidebar"
-            class="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-neutral-secondary hover:bg-neutral-subtle hover:text-neutral-dark cursor-pointer"
+            title="Lebarkan sidebar"
+            class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-[#1A162B] hover:bg-[#2A2442] text-white transition-colors cursor-pointer"
           >
-            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span>
           </button>
         </div>
       {:else}
         <!-- Control Plane Live Status Pill -->
-        <div class="px-3 py-2.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex items-center justify-between gap-2">
+        <div class="dashboard-status-pill mx-4 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5 text-[11px] font-bold text-neutral-dark">
+            <div class="flex items-center gap-1.5 text-[11px] font-bold text-white">
               <span
                 class="w-2 h-2 rounded-full {starshipStore.healthState === 'online'
-                  ? 'bg-emerald-500'
+                  ? 'bg-emerald-400'
                   : starshipStore.healthState === 'checking'
-                    ? 'bg-amber-500 animate-pulse'
-                    : 'bg-brand-red'}"
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-rose-400'}"
                 aria-hidden="true"
               ></span>
               <span>Control Plane</span>
             </div>
-            <p class="font-mono text-[10px] text-neutral-secondary truncate mt-0.5">
+            <p class="font-mono text-[10px] text-[#9D96B8] truncate mt-0.5">
               {starshipStore.apiBaseUrl}{starshipStore.healthInfo?.redis ? ` • redis:${starshipStore.healthInfo.redis}` : ''}
             </p>
           </div>
@@ -264,14 +351,44 @@
             disabled={starshipStore.isLoadingDashboard}
             aria-label="Sinkronkan dengan Control Plane"
             title="Sinkronkan semua data"
-            class="p-1.5 rounded-lg hover:bg-white text-neutral-secondary hover:text-brand-red cursor-pointer disabled:opacity-50"
+            class="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-[#C4B5FD] hover:text-[#22D3EE] cursor-pointer disabled:opacity-50 transition-colors"
           >
             <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync</span>
           </button>
         </div>
       {/if}
 
-      <nav class="space-y-1.5" aria-label="Menu Dashboard">
+      <nav
+        bind:this={navContainerEl}
+        class="dashboard-nav {sidebarCollapsed ? 'dashboard-nav--collapsed' : ''}"
+        aria-label="Menu Dashboard"
+      >
+        {#if indicatorReady}
+          <div
+            aria-hidden="true"
+            class="dashboard-nav-indicator {indicatorAnimate
+              ? 'dashboard-nav-indicator--animated'
+              : ''} {sidebarCollapsed ? 'dashboard-nav-indicator--collapsed' : ''}"
+            style="transform: translateY({indicatorTop}px); height: {indicatorHeight}px;"
+          >
+            {#if !sidebarCollapsed}
+              <svg
+                class="hidden lg:block pointer-events-none absolute -top-4 right-0 w-4 h-[18px]"
+                viewBox="0 0 16 18"
+                fill="none"
+              >
+                <path d="M16 0A16 16 0 0 1 0 16L0 18L16 18Z" fill="#F8FAFC" />
+              </svg>
+              <svg
+                class="hidden lg:block pointer-events-none absolute -bottom-4 right-0 w-4 h-[18px]"
+                viewBox="0 0 16 18"
+                fill="none"
+              >
+                <path d="M0 0L16 0L16 18A16 16 0 0 0 0 2Z" fill="#F8FAFC" />
+              </svg>
+            {/if}
+          </div>
+        {/if}
         {#each [
           { id: 'overview', label: 'Dashboard', icon: 'space_dashboard' },
           { id: 'projects', label: 'Projects', icon: 'folder_copy', badge: starshipStore.projects.length },
@@ -283,40 +400,63 @@
           { id: 'nodes', label: 'Worker Nodes', icon: 'hub', badge: starshipStore.nodes.filter((n) => n.is_ready).length },
           { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
         ] as item (item.id)}
-          <button
-            type="button"
-            onclick={() => switchTab(item.id as NavTab)}
-            aria-current={activeTab === item.id ? 'page' : undefined}
-            aria-label={item.label}
-            title={sidebarCollapsed ? item.label : undefined}
-            class="w-full min-h-[44px] flex items-center {sidebarCollapsed
-              ? 'justify-center px-0'
-              : 'justify-between px-3.5'} py-2.5 rounded-2xl text-sm font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red {activeTab === item.id
-              ? 'bg-brand-red-subtle text-brand-red'
-              : 'text-neutral-secondary hover:bg-neutral-subtle hover:text-neutral-dark'}"
-          >
-            <span class="flex items-center gap-3 min-w-0">
-              <span class="material-symbols-outlined text-[20px] flex-shrink-0" aria-hidden="true">{item.icon}</span>
-              {#if !sidebarCollapsed}
+          {@const isActive = activeTab === item.id}
+          {#if sidebarCollapsed}
+            <button
+              type="button"
+              data-nav-id={item.id}
+              onclick={() => switchTab(item.id as NavTab)}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={item.label}
+              title={item.label}
+              class="dashboard-nav-btn-collapsed relative z-10 w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
+                ? indicatorReady
+                  ? 'dashboard-nav-btn-collapsed--active'
+                  : 'dashboard-nav-btn-collapsed--active dashboard-nav-btn-collapsed--fallback'
+                : ''}"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              data-nav-id={item.id}
+              onclick={() => switchTab(item.id as NavTab)}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={item.label}
+              class="dashboard-nav-btn group relative z-10 w-[calc(100%-0.75rem)] lg:w-full min-h-[46px] flex items-center justify-between pl-3 pr-4 py-2 text-sm font-bold cursor-pointer mr-3 lg:mr-0 rounded-l-full rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
+                ? indicatorReady
+                  ? 'dashboard-nav-btn--active'
+                  : 'dashboard-nav-btn--active dashboard-nav-btn--fallback'
+                : ''}"
+            >
+              <span class="flex items-center gap-3 min-w-0">
+                <span
+                  class="dashboard-nav-icon w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>
+                </span>
                 <span class="truncate">{item.label}</span>
-              {/if}
-            </span>
-            {#if !sidebarCollapsed && item.badge !== undefined}
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-neutral-border text-neutral-dark tabular-nums">
-                {item.badge}
               </span>
-            {/if}
-          </button>
+              {#if item.badge !== undefined}
+                <span
+                  class="dashboard-nav-badge px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
+                >
+                  {item.badge}
+                </span>
+              {/if}
+            </button>
+          {/if}
         {/each}
       </nav>
     </div>
 
     <!-- User Account Footer -->
-    <div class="p-3 border-t border-neutral-border relative">
+    <div class="dashboard-user-footer p-3 relative">
       {#if isUserMenuOpen}
         <div
           role="menu"
-          class="absolute bottom-full left-3 right-3 mb-2 bg-white rounded-2xl border border-neutral-border shadow-xl p-2 z-50 panel-enter"
+          class="absolute bottom-full left-3 {sidebarCollapsed ? 'w-56' : 'right-3'} mb-2 bg-white rounded-2xl border border-neutral-border shadow-xl p-2 z-50 panel-enter"
         >
           <button
             type="button"
@@ -367,23 +507,23 @@
         aria-expanded={isUserMenuOpen}
         aria-haspopup="menu"
         aria-label="Menu akun pengguna"
-        class="w-full min-h-[48px] p-2 rounded-2xl hover:bg-neutral-subtle flex items-center {sidebarCollapsed
+        class="w-full min-h-[48px] p-2 rounded-2xl hover:bg-[#1A162B] flex items-center {sidebarCollapsed
           ? 'justify-center'
-          : 'justify-between'} gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+          : 'justify-between'} gap-2.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
       >
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-full bg-neutral-dark text-white flex items-center justify-center text-xs font-bold flex-shrink-0">
+          <div class="w-9 h-9 rounded-full bg-[#7C3AED] border border-[#22D3EE]/40 text-white flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-sm">
             {getUserInitials(starshipStore.user?.name, starshipStore.user?.email)}
           </div>
           {#if !sidebarCollapsed}
             <div class="text-left min-w-0">
-              <p class="text-xs font-bold text-neutral-dark truncate">{starshipStore.user?.name ?? 'User'}</p>
-              <p class="text-[11px] text-neutral-secondary truncate">{starshipStore.user?.email ?? ''}</p>
+              <p class="text-xs font-bold text-white truncate">{starshipStore.user?.name ?? 'User'}</p>
+              <p class="text-[11px] text-[#9D96B8] truncate">{starshipStore.user?.email ?? ''}</p>
             </div>
           {/if}
         </div>
         {#if !sidebarCollapsed}
-          <span class="material-symbols-outlined text-[18px] text-neutral-secondary" aria-hidden="true">
+          <span class="material-symbols-outlined text-[18px] text-[#9D96B8]" aria-hidden="true">
             {isUserMenuOpen ? 'expand_more' : 'expand_less'}
           </span>
         {/if}
@@ -392,7 +532,11 @@
   </aside>
 
   <!-- Main Workspace -->
-  <div class="flex-1 flex flex-col min-w-0 transition-[margin] duration-200 {sidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-64'}">
+  <div
+    class="dashboard-workspace flex-1 flex flex-col min-w-0 {sidebarCollapsed
+      ? 'dashboard-workspace--collapsed'
+      : ''}"
+  >
     <!-- Mobile Header -->
     <header class="lg:hidden bg-white border-b border-neutral-border px-4 py-3 flex items-center justify-between sticky top-0 z-20">
       <button
@@ -406,18 +550,14 @@
       <span class="font-extrabold text-base text-neutral-dark">StarShip<span class="text-brand-red">.</span></span>
       <button
         type="button"
-        onclick={() => {
-          activeTab = 'projects';
-          selectedProjectId = null;
-          isCreatingProject = true;
-        }}
+        onclick={openNewProject}
         class="px-3.5 py-2 rounded-xl bg-brand-red text-white text-xs font-bold cursor-pointer"
       >
         + Deploy
       </button>
     </header>
 
-    <main class="flex-1 p-5 sm:p-8 lg:p-10 max-w-6xl w-full mx-auto">
+    <main class="flex-1 p-5 sm:p-8 lg:px-10 lg:py-8 w-full">
       {#if activeTab === 'overview'}
         {@const projectsCount = starshipStore.dashboardStats?.projects_count ?? starshipStore.projects.length}
         {@const deploymentsCount = starshipStore.dashboardStats?.deployments_count ?? starshipStore.allDeployments.length}
@@ -445,10 +585,7 @@
               </button>
               <button
                 type="button"
-                onclick={() => {
-                  activeTab = 'projects';
-                  isCreatingProject = true;
-                }}
+                onclick={openNewProject}
                 class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold shadow-sm cursor-pointer"
               >
                 <span class="material-symbols-outlined text-[17px]" aria-hidden="true">rocket_launch</span>
@@ -531,10 +668,7 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
             <button
               type="button"
-              onclick={() => {
-                activeTab = 'projects';
-                isCreatingProject = true;
-              }}
+              onclick={openNewProject}
               class="text-left p-6 rounded-3xl bg-white border border-neutral-border hover:border-brand-red transition-colors shadow-subtle space-y-2 cursor-pointer"
             >
               <div class="text-sm font-extrabold text-neutral-dark">Deploy Repo atau Upload File →</div>
@@ -1302,3 +1436,232 @@
   deployment={previewTarget?.deployment}
   onClose={() => (previewTarget = null)}
 />
+
+<style>
+  .dashboard-shell {
+    min-height: 100vh;
+    display: flex;
+    background-color: #f8fafc;
+    color: #0a0a12;
+  }
+
+  .dashboard-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    width: 16rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background-color: #0e0b1a;
+    color: #ffffff;
+    transform: translateX(-100%);
+  }
+
+  .dashboard-sidebar--mobile-open {
+    transform: translateX(0);
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  }
+
+  .dashboard-status-pill {
+    background-color: #1a162b;
+    border: 1px solid #2a2442;
+  }
+
+  .dashboard-user-footer {
+    border-top: 1px solid #2a2442;
+  }
+
+  .dashboard-nav {
+    position: relative;
+    padding: 1rem 0 1rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .dashboard-nav--collapsed {
+    padding: 0.75rem 0;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .dashboard-nav-indicator {
+    pointer-events: none;
+    position: absolute;
+    top: 0;
+    left: 0.75rem;
+    right: 0.75rem;
+    z-index: 0;
+    background-color: #f8fafc;
+    border-radius: 9999px 0.75rem 0.75rem 9999px;
+  }
+
+  .dashboard-nav-indicator--collapsed {
+    left: calc(50% - 22px);
+    right: auto;
+    width: 2.75rem;
+    background-color: #ffffff;
+    border-radius: 9999px;
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.25);
+  }
+
+  .dashboard-nav-indicator--animated {
+    transition:
+      transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dashboard-nav-btn {
+    color: #e2dff5;
+  }
+
+  .dashboard-nav-btn:hover {
+    background-color: rgba(26, 22, 43, 0.7);
+    color: #ffffff;
+  }
+
+  .dashboard-nav-btn--active,
+  .dashboard-nav-btn--active:hover {
+    background-color: transparent;
+    color: #0a0a12;
+  }
+
+  .dashboard-nav-btn--fallback,
+  .dashboard-nav-btn--fallback:hover {
+    background-color: #f8fafc;
+    color: #0a0a12;
+    border-radius: 9999px 0.75rem 0.75rem 9999px;
+  }
+
+  .dashboard-nav-icon {
+    background-color: #1a162b;
+    color: #c4b5fd;
+  }
+
+  .dashboard-nav-btn:hover .dashboard-nav-icon {
+    background-color: #2a2442;
+    color: #ffffff;
+  }
+
+  .dashboard-nav-btn--active .dashboard-nav-icon,
+  .dashboard-nav-btn--active:hover .dashboard-nav-icon {
+    background-color: rgba(124, 58, 237, 0.15);
+    color: #7c3aed;
+  }
+
+  .dashboard-nav-badge {
+    background-color: #1a162b;
+    color: #e2dff5;
+  }
+
+  .dashboard-nav-btn--active .dashboard-nav-badge,
+  .dashboard-nav-btn--active:hover .dashboard-nav-badge {
+    background-color: #ede9fe;
+    color: #7c3aed;
+  }
+
+  .dashboard-nav-btn-collapsed {
+    background-color: #1a162b;
+    color: #c4b5fd;
+  }
+
+  .dashboard-nav-btn-collapsed:hover {
+    background-color: #2a2442;
+    color: #ffffff;
+  }
+
+  .dashboard-nav-btn-collapsed--active,
+  .dashboard-nav-btn-collapsed--active:hover {
+    background-color: transparent;
+    color: #0a0a12;
+  }
+
+  .dashboard-nav-btn-collapsed--fallback,
+  .dashboard-nav-btn-collapsed--fallback:hover {
+    background-color: #ffffff;
+    color: #0a0a12;
+  }
+
+  .dashboard-workspace {
+    flex: 1 1 0%;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background-color: #f8fafc;
+  }
+
+  .dashboard-shell--animated .dashboard-sidebar {
+    transition:
+      width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      left 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      top 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      bottom 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dashboard-shell--animated .dashboard-workspace {
+    transition:
+      margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dashboard-shell--animated .dashboard-nav-btn,
+  .dashboard-shell--animated .dashboard-nav-icon,
+  .dashboard-shell--animated .dashboard-nav-badge,
+  .dashboard-shell--animated .dashboard-nav-btn-collapsed {
+    transition:
+      color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  @media (min-width: 1024px) {
+    .dashboard-shell {
+      background-color: #f8fafc;
+    }
+
+    .dashboard-sidebar {
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 16rem;
+      transform: translateX(0);
+      border-radius: 0;
+    }
+
+    .dashboard-sidebar--collapsed {
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 76px;
+      border-radius: 0;
+      border-right: 1px solid #2a2442;
+    }
+
+    .dashboard-nav-indicator:not(.dashboard-nav-indicator--collapsed) {
+      right: 0;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    .dashboard-nav-btn--fallback,
+    .dashboard-nav-btn--fallback:hover {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    .dashboard-workspace {
+      margin: 0 0 0 16rem;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    .dashboard-workspace--collapsed {
+      margin-left: 76px;
+      border-radius: 0;
+    }
+  }
+</style>

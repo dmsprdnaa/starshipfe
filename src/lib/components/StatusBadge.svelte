@@ -163,6 +163,14 @@
       label: 'PROVISIONING',
       pulse: true
     },
+    updating: {
+      bg: 'bg-blue-50',
+      text: 'text-blue-800',
+      border: 'border-blue-200',
+      dot: 'bg-blue-500',
+      label: 'UPDATING',
+      pulse: true
+    },
     ready: {
       bg: 'bg-emerald-50',
       text: 'text-emerald-800',

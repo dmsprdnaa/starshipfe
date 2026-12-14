@@ -201,6 +201,14 @@ export interface ManagedDatabase {
   updated_at: string;
 }
 
+export interface UpdateDatabaseInput {
+  name?: string;
+  storage_gb?: number;
+  project_id?: string;
+  new_password?: string;
+  rotate_password?: boolean;
+}
+
 export interface DatabaseListResult {
   databases: ManagedDatabase[];
   quota_used: number;
@@ -535,7 +543,8 @@ export function isVPSTransitioning(status: VPSStatus | string): boolean {
 }
 
 export function isDatabaseTransitioning(status: string): boolean {
-  return status.toLowerCase() === 'provisioning';
+  const norm = status.toLowerCase();
+  return norm === 'provisioning' || norm === 'updating';
 }
 
 export function formatIDR(amount: number): string {
