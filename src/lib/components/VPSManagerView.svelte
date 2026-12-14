@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import { formatIDR, isVPSTransitioning, type VPSPlan } from '../types';
   import StatusBadge from './StatusBadge.svelte';
 
@@ -12,7 +12,7 @@
   let cloudInitUser = $state('debian');
   let ipConfig = $state('dhcp');
   let nameserver = $state('1.1.1.1');
-  let sshKeyInput = $state(sspanelStore.user?.default_ssh_key || '');
+  let sshKeyInput = $state(starshipStore.user?.default_ssh_key || '');
   let payAfterCreate = $state(true);
   let paymentMethod = $state('wallet_balance');
   let payMethodByVm = $state<Record<string, string>>({});
@@ -22,14 +22,14 @@
   let showBuyForm = $state(true);
 
   let selectedPlan = $derived<VPSPlan>(
-    sspanelStore.vpsPlans.find((p) => p.id === selectedPlanId) ?? sspanelStore.vpsPlans[0]
+    starshipStore.vpsPlans.find((p) => p.id === selectedPlanId) ?? starshipStore.vpsPlans[0]
   );
 
   onMount(() => {
-    if (!sshKeyInput && sspanelStore.user?.default_ssh_key) {
-      sshKeyInput = sspanelStore.user.default_ssh_key;
+    if (!sshKeyInput && starshipStore.user?.default_ssh_key) {
+      sshKeyInput = starshipStore.user.default_ssh_key;
     }
-    void Promise.allSettled([sspanelStore.refreshVPSPlans(), sspanelStore.refreshVPS()]);
+    void Promise.allSettled([starshipStore.refreshVPSPlans(), starshipStore.refreshVPS()]);
   });
 
   function selectTemplate(nextTemplate: string) {
@@ -41,7 +41,7 @@
 
   function fillExampleKey() {
     sshKeyInput =
-      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleDevKeyForLocalTesting sspanel-dev@local';
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleDevKeyForLocalTesting starship-dev@local';
   }
 
   async function handlePurchaseSubmit(e: SubmitEvent) {
@@ -62,7 +62,7 @@
     }
 
     isPurchasing = true;
-    const res = await sspanelStore.purchaseVPS({
+    const res = await starshipStore.purchaseVPS({
       plan_id: selectedPlan.id,
       name: hostname.trim(),
       template,
@@ -88,7 +88,7 @@
   async function handlePayUnpaidVM(vpsId: string) {
     if (payingVmId) return;
     payingVmId = vpsId;
-    await sspanelStore.payVPS(vpsId, payMethodByVm[vpsId] || 'wallet_balance');
+    await starshipStore.payVPS(vpsId, payMethodByVm[vpsId] || 'wallet_balance');
     payingVmId = null;
   }
 
@@ -121,8 +121,8 @@
     <div class="flex items-center gap-2.5">
       <button
         type="button"
-        onclick={() => sspanelStore.refreshVPS()}
-        disabled={sspanelStore.isLoadingVPS}
+        onclick={() => starshipStore.refreshVPS()}
+        disabled={starshipStore.isLoadingVPS}
         class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
       >
         <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
@@ -145,18 +145,18 @@
   <section class="space-y-4">
     <div class="flex items-center justify-between">
       <h2 class="text-lg font-extrabold text-neutral-dark">
-        Instance VPS Aktif ({sspanelStore.vpsInstances.length})
+        Instance VPS Aktif ({starshipStore.vpsInstances.length})
       </h2>
-      {#if sspanelStore.healthInfo?.redis}
-        <span class="px-3 py-1 rounded-full text-[11px] font-mono font-bold border {sspanelStore.healthInfo.redis === 'connected'
+      {#if starshipStore.healthInfo?.redis}
+        <span class="px-3 py-1 rounded-full text-[11px] font-mono font-bold border {starshipStore.healthInfo.redis === 'connected'
           ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
           : 'bg-amber-50 text-amber-800 border-amber-200'}">
-          Redis Streams: {sspanelStore.healthInfo.redis}
+          Redis Streams: {starshipStore.healthInfo.redis}
         </span>
       {/if}
     </div>
 
-    {#if sspanelStore.vpsInstances.length === 0}
+    {#if starshipStore.vpsInstances.length === 0}
       <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-3">
         <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
           <span class="material-symbols-outlined text-[24px]" aria-hidden="true">dns</span>
@@ -168,7 +168,7 @@
       </div>
     {:else}
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {#each sspanelStore.vpsInstances as vm (vm.id)}
+        {#each starshipStore.vpsInstances as vm (vm.id)}
           {@const busy = isVPSTransitioning(vm.status)}
           <article class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
             <div class="flex items-start justify-between gap-3">
@@ -248,7 +248,7 @@
                     bind:value={payMethodByVm[vm.id]}
                     class="px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold text-neutral-dark"
                   >
-                    <option value="wallet_balance">Saldo Wallet ({formatIDR(sspanelStore.walletBalance)})</option>
+                    <option value="wallet_balance">Saldo Wallet ({formatIDR(starshipStore.walletBalance)})</option>
                     <option value="qris">QRIS Instan (Demo)</option>
                   </select>
                   <button
@@ -272,7 +272,7 @@
                 <button
                   type="button"
                   disabled={busy || vm.status === 'running' || vm.status === 'pending_payment'}
-                  onclick={() => sspanelStore.vpsAction(vm.id, 'start')}
+                  onclick={() => starshipStore.vpsAction(vm.id, 'start')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
                 >
                   Start
@@ -280,7 +280,7 @@
                 <button
                   type="button"
                   disabled={busy || vm.status === 'stopped' || vm.status === 'pending_payment'}
-                  onclick={() => sspanelStore.vpsAction(vm.id, 'stop')}
+                  onclick={() => starshipStore.vpsAction(vm.id, 'stop')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-amber-50 hover:border-amber-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
                 >
                   Stop
@@ -288,7 +288,7 @@
                 <button
                   type="button"
                   disabled={busy || vm.status !== 'running'}
-                  onclick={() => sspanelStore.vpsAction(vm.id, 'reboot')}
+                  onclick={() => starshipStore.vpsAction(vm.id, 'reboot')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
                 >
                   Reboot
@@ -296,7 +296,7 @@
                 <button
                   type="button"
                   disabled={busy}
-                  onclick={() => sspanelStore.deleteVPS(vm.id)}
+                  onclick={() => starshipStore.deleteVPS(vm.id)}
                   class="px-3 py-1.5 rounded-xl border border-red-200 bg-brand-red-subtle hover:bg-red-100 disabled:opacity-45 text-xs font-bold text-red-800 cursor-pointer disabled:cursor-not-allowed"
                 >
                   Hapus
@@ -352,7 +352,7 @@
         {#if wizardStep === 1}
           <!-- Step 1: Spesifikasi VM & Target Node -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" role="radiogroup" aria-label="Pilih paket VPS">
-            {#each sspanelStore.vpsPlans as plan (plan.id)}
+            {#each starshipStore.vpsPlans as plan (plan.id)}
               <button
                 type="button"
                 role="radio"
@@ -421,7 +421,7 @@
         {:else if wizardStep === 2}
           <!-- Step 2: Pilih Image (Debian 13 / Ubuntu 24.04) -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4" role="radiogroup" aria-label="Pilih OS Image">
-            {#each sspanelStore.vpsTemplates as tmpl (tmpl.id)}
+            {#each starshipStore.vpsTemplates as tmpl (tmpl.id)}
               <button
                 type="button"
                 role="radio"
@@ -539,7 +539,7 @@
                       bind:value={paymentMethod}
                       class="w-full px-3.5 py-2 rounded-xl bg-white border border-neutral-border text-xs font-bold text-neutral-dark"
                     >
-                      <option value="wallet_balance">Saldo Wallet ({formatIDR(sspanelStore.walletBalance)})</option>
+                      <option value="wallet_balance">Saldo Wallet ({formatIDR(starshipStore.walletBalance)})</option>
                       <option value="qris">QRIS Instan (Simulasi Paid)</option>
                     </select>
                   </div>
@@ -609,11 +609,11 @@
   {/if}
 
   <!-- Orders History -->
-  {#if sspanelStore.vpsOrders.length > 0}
+  {#if starshipStore.vpsOrders.length > 0}
     <section class="bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
       <div class="px-6 py-4 border-b border-neutral-border flex items-center justify-between">
         <h2 class="text-base font-extrabold text-neutral-dark">Riwayat Pembelian VPS</h2>
-        <span class="text-xs font-mono text-neutral-secondary">{sspanelStore.vpsOrders.length} transaksi</span>
+        <span class="text-xs font-mono text-neutral-secondary">{starshipStore.vpsOrders.length} transaksi</span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
@@ -628,7 +628,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-border">
-            {#each sspanelStore.vpsOrders as ord (ord.id)}
+            {#each starshipStore.vpsOrders as ord (ord.id)}
               <tr class="hover:bg-neutral-subtle/60">
                 <td class="py-3 px-5 font-mono text-neutral-dark">{ord.id}</td>
                 <td class="py-3 px-5 font-bold uppercase text-neutral-dark">{ord.plan_id}</td>
