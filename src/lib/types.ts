@@ -196,6 +196,7 @@ export interface ManagedDatabase {
   connection_uri: string;
   storage_gb: number;
   status: string;
+  last_error?: string;
   created_at: string;
   updated_at: string;
 }
@@ -531,6 +532,10 @@ export function isVPSTransitioning(status: VPSStatus | string): boolean {
     status === 'rebooting' ||
     status === 'deleting'
   );
+}
+
+export function isDatabaseTransitioning(status: string): boolean {
+  return status.toLowerCase() === 'provisioning';
 }
 
 export function formatIDR(amount: number): string {
