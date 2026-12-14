@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import BrandLogo from './BrandLogo.svelte';
 
   let { onNavigate }: { onNavigate: (page: 'landing' | 'login' | 'dashboard') => void } = $props();
@@ -11,9 +11,9 @@
   let githubCredential = $state('gho_mock_developer_token');
   let showGitHubOptions = $state(false);
   let googleEmail = $state('developer@gmail.com');
-  let googleName = $state('Developer SSPanel');
+  let googleName = $state('Developer StarShip');
   let showGoogleOptions = $state(false);
-  let apiInput = $state(sspanelStore.apiBaseUrl);
+  let apiInput = $state(starshipStore.apiBaseUrl);
   let formError = $state('');
   let isSubmitting = $state(false);
 
@@ -27,7 +27,7 @@
     if (isSubmitting) return;
     formError = '';
     isSubmitting = true;
-    const urlRes = await sspanelStore.getGitHubOAuthURL('sspanel_gh_login');
+    const urlRes = await starshipStore.getGitHubOAuthURL('starship_gh_login');
     if (urlRes.error || !urlRes.url) {
       isSubmitting = false;
       formError = urlRes.error ?? 'Gagal mengambil GitHub Auth URL dari Control Plane.';
@@ -42,7 +42,7 @@
     // Fallback dev demo when GITHUB_CLIENT_ID is not yet set in Control Plane
     const trimmed = githubCredential.trim() || 'gho_mock_developer_token';
     const isToken = trimmed.startsWith('gho_') || trimmed.startsWith('ghp_');
-    const res = await sspanelStore.signInWithGitHub(
+    const res = await starshipStore.signInWithGitHub(
       isToken ? { token: trimmed } : { code: trimmed }
     );
     isSubmitting = false;
@@ -59,7 +59,7 @@
     isSubmitting = true;
     const trimmed = githubCredential.trim() || 'gho_mock_developer_token';
     const isToken = trimmed.startsWith('gho_') || trimmed.startsWith('ghp_');
-    const res = await sspanelStore.signInWithGitHub(
+    const res = await starshipStore.signInWithGitHub(
       isToken ? { token: trimmed } : { code: trimmed }
     );
     isSubmitting = false;
@@ -74,7 +74,7 @@
     if (isSubmitting) return;
     formError = '';
     isSubmitting = true;
-    const urlRes = await sspanelStore.getGoogleOAuthURL('sspanel_google_oauth');
+    const urlRes = await starshipStore.getGoogleOAuthURL('starship_google_oauth');
     if (
       !urlRes.error &&
       urlRes.url &&
@@ -85,7 +85,7 @@
       return;
     }
 
-    const res = await sspanelStore.signInWithGoogle({
+    const res = await starshipStore.signInWithGoogle({
       token: 'google_demo_oauth_token',
       email: googleEmail.trim() || undefined,
       name: googleName.trim() || undefined
@@ -99,37 +99,37 @@
   }
 
   async function handleOpenGoogleOAuthUrl() {
-    const res = await sspanelStore.getGoogleOAuthURL();
+    const res = await starshipStore.getGoogleOAuthURL();
     if (res.error) {
       formError = res.error;
       return;
     }
     if (res.url && typeof window !== 'undefined') {
-      sspanelStore.notify(`Google OAuth URL: ${res.url}`, 'info');
+      starshipStore.notify(`Google OAuth URL: ${res.url}`, 'info');
       window.open(res.url, '_blank', 'noopener,noreferrer');
     }
   }
 
   async function handleOpenOAuthUrl() {
-    const res = await sspanelStore.getGitHubOAuthURL();
+    const res = await starshipStore.getGitHubOAuthURL();
     if (res.error) {
       formError = res.error;
       return;
     }
     if (res.url && typeof window !== 'undefined') {
-      sspanelStore.notify(`GitHub OAuth URL: ${res.url}`, 'info');
+      starshipStore.notify(`GitHub OAuth URL: ${res.url}`, 'info');
       window.open(res.url, '_blank', 'noopener,noreferrer');
     }
   }
 
   async function handleCheckEndpoint() {
     formError = '';
-    const ok = await sspanelStore.setApiBaseUrl(apiInput);
-    apiInput = sspanelStore.apiBaseUrl;
+    const ok = await starshipStore.setApiBaseUrl(apiInput);
+    apiInput = starshipStore.apiBaseUrl;
     if (ok) {
-      sspanelStore.notify(`Terhubung ke ${sspanelStore.healthInfo?.service ?? 'Control Plane'}.`, 'success');
+      starshipStore.notify(`Terhubung ke ${starshipStore.healthInfo?.service ?? 'Control Plane'}.`, 'success');
     } else {
-      sspanelStore.notify(sspanelStore.healthError || 'Control Plane offline.', 'error');
+      starshipStore.notify(starshipStore.healthError || 'Control Plane offline.', 'error');
     }
   }
 
@@ -154,8 +154,8 @@
     isSubmitting = true;
     const res =
       targetMode === 'signup'
-        ? await sspanelStore.signUpWithEmail({ email: cleanEmail, password, name: name.trim() })
-        : await sspanelStore.signInWithEmail({ email: cleanEmail, password });
+        ? await starshipStore.signUpWithEmail({ email: cleanEmail, password, name: name.trim() })
+        : await starshipStore.signInWithEmail({ email: cleanEmail, password });
     isSubmitting = false;
 
     if (!res.ok) {
@@ -173,23 +173,23 @@
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-bold text-neutral-dark">Control Plane Endpoint</span>
         <span
-          class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-mono {sspanelStore.healthState === 'online'
+          class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-mono {starshipStore.healthState === 'online'
             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-            : sspanelStore.healthState === 'checking'
+            : starshipStore.healthState === 'checking'
               ? 'bg-amber-50 text-amber-800 border-amber-200'
               : 'bg-brand-red-subtle text-red-800 border-red-200'}"
         >
           <span
-            class="w-1.5 h-1.5 rounded-full {sspanelStore.healthState === 'online'
+            class="w-1.5 h-1.5 rounded-full {starshipStore.healthState === 'online'
               ? 'bg-emerald-500'
-              : sspanelStore.healthState === 'checking'
+              : starshipStore.healthState === 'checking'
                 ? 'bg-amber-500 animate-pulse'
                 : 'bg-brand-red'}"
             aria-hidden="true"
           ></span>
-          {sspanelStore.healthState === 'online'
+          {starshipStore.healthState === 'online'
             ? 'ONLINE (/healthz)'
-            : sspanelStore.healthState === 'checking'
+            : starshipStore.healthState === 'checking'
               ? 'MENGECEK...'
               : 'OFFLINE'}
         </span>
@@ -211,7 +211,7 @@
           Cek
         </button>
       </div>
-      {#if sspanelStore.healthState === 'offline'}
+      {#if starshipStore.healthState === 'offline'}
         <p class="text-[11px] text-red-700 leading-snug">
           Pastikan backend Go <code>control-plan</code> sudah berjalan (<code>go run ./cmd/api</code> pada port 9090).
         </p>
@@ -220,12 +220,12 @@
 
     <div>
       <h2 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
-        {panelMode === 'signin' ? 'Masuk ke SSPanel' : 'Buat Akun SSPanel'}
+        {panelMode === 'signin' ? 'Masuk ke StarShip' : 'Buat Akun StarShip'}
       </h2>
       <p class="mt-1.5 text-sm text-neutral-secondary">
         {panelMode === 'signin'
-          ? 'Autentikasi ke SSPanel Control Plane menggunakan GitHub, Google, atau email.'
-          : 'Daftar akun baru ke database SSPanel (mulai dari paket Pemula 20rb atau kelola VPS).'}
+          ? 'Autentikasi ke StarShip Control Plane menggunakan GitHub, Google, atau email.'
+          : 'Daftar akun baru ke database StarShip (mulai dari paket Pemula 20rb atau kelola VPS).'}
       </p>
     </div>
 
@@ -324,7 +324,7 @@
                 id={`${panelMode}-google-name-input`}
                 type="text"
                 bind:value={googleName}
-                placeholder="Developer SSPanel"
+                placeholder="Developer StarShip"
                 class="w-full px-3 py-2 rounded-lg bg-white border border-neutral-border text-xs text-neutral-dark"
               />
             </div>
@@ -401,7 +401,7 @@
           type="email"
           autocomplete="email"
           bind:value={email}
-          placeholder="developer@sspanel.local"
+          placeholder="developer@starship.local"
           class="w-full px-4 py-3 rounded-xl bg-neutral-subtle border border-neutral-border text-sm text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
         />
       </div>
@@ -457,7 +457,7 @@
 
     <div class="relative z-10 my-10 lg:my-0 space-y-6 max-w-md">
       <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-        Kelola aplikasi dan deployment langsung lewat SSPanel Control Plane.
+        Kelola aplikasi dan deployment langsung lewat StarShip Control Plane.
       </h1>
       <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
         Masuk ke API lokal Go 1.27.5 Control Plane untuk menguji registrasi JWT, import repo GitHub, manajemen Project &amp; Env Vars, serta pemicu deployment.
@@ -473,7 +473,7 @@
       <!-- Overlay Mode Toggle (Desktop & Mobile) -->
       <div class="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
         <p class="text-xs sm:text-sm text-slate-300">
-          {mode === 'signin' ? 'Belum punya akun SSPanel?' : 'Sudah punya akun SSPanel?'}
+          {mode === 'signin' ? 'Belum punya akun StarShip?' : 'Sudah punya akun StarShip?'}
         </p>
         <button
           type="button"
@@ -489,7 +489,7 @@
     </div>
 
     <div class="relative z-10 text-xs text-slate-400 hidden lg:block">
-      SSPanel Cloud Hosting • Terhubung ke starship-control-plan
+      StarShip Cloud Hosting • Terhubung ke starship-control-plan
     </div>
   </aside>
 
