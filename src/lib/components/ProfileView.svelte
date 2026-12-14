@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import { formatIDR, getUserInitials } from '../types';
 
   let name = $state('');
@@ -13,7 +13,7 @@
   let syncedUserKey = '';
 
   $effect(() => {
-    const u = sspanelStore.user;
+    const u = starshipStore.user;
     if (u && `${u.id}:${u.updated_at}` !== syncedUserKey) {
       syncedUserKey = `${u.id}:${u.updated_at}`;
       name = u.name || '';
@@ -26,7 +26,7 @@
     e.preventDefault();
     if (isSavingProfile) return;
     isSavingProfile = true;
-    await sspanelStore.updateProfile({
+    await starshipStore.updateProfile({
       name: name.trim(),
       avatar_url: avatarUrl.trim(),
       default_ssh_key: defaultSshKey.trim()
@@ -43,7 +43,7 @@
       return;
     }
     isSavingPassword = true;
-    const res = await sspanelStore.updateProfile({
+    const res = await starshipStore.updateProfile({
       current_password: currentPassword,
       new_password: newPassword
     });
@@ -63,7 +63,7 @@
       Profil &amp; Keamanan Akun
     </h1>
     <p class="text-sm text-neutral-secondary mt-1">
-      Kelola identitas SSPanel, default SSH Public Key untuk provisioning Cloud-Init VPS, dan kredensial login.
+      Kelola identitas StarShip, default SSH Public Key untuk provisioning Cloud-Init VPS, dan kredensial login.
     </p>
   </div>
 
@@ -71,25 +71,25 @@
   <section class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle flex flex-wrap items-center justify-between gap-4">
     <div class="flex items-center gap-4 min-w-0">
       <div class="w-14 h-14 rounded-2xl bg-neutral-dark text-white flex items-center justify-center text-lg font-extrabold flex-shrink-0 overflow-hidden">
-        {#if sspanelStore.user?.avatar_url}
-          <img src={sspanelStore.user.avatar_url} alt={sspanelStore.user.name} class="w-full h-full object-cover" />
+        {#if starshipStore.user?.avatar_url}
+          <img src={starshipStore.user.avatar_url} alt={starshipStore.user.name} class="w-full h-full object-cover" />
         {:else}
-          {getUserInitials(sspanelStore.user?.name, sspanelStore.user?.email)}
+          {getUserInitials(starshipStore.user?.name, starshipStore.user?.email)}
         {/if}
       </div>
       <div class="min-w-0">
-        <h2 class="text-lg font-extrabold text-neutral-dark truncate">{sspanelStore.user?.name ?? 'User SSPanel'}</h2>
-        <p class="text-xs font-mono text-neutral-secondary truncate">{sspanelStore.user?.email ?? ''}</p>
+        <h2 class="text-lg font-extrabold text-neutral-dark truncate">{starshipStore.user?.name ?? 'User StarShip'}</h2>
+        <p class="text-xs font-mono text-neutral-secondary truncate">{starshipStore.user?.email ?? ''}</p>
         <div class="mt-2 flex flex-wrap gap-2">
-          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border {sspanelStore.user?.github_connected
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border {starshipStore.user?.github_connected
             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
             : 'bg-neutral-subtle text-neutral-secondary border-neutral-border'}">
-            GitHub: {sspanelStore.user?.github_connected ? 'Terhubung' : 'Belum'}
+            GitHub: {starshipStore.user?.github_connected ? 'Terhubung' : 'Belum'}
           </span>
-          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border {sspanelStore.user?.google_connected
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border {starshipStore.user?.google_connected
             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
             : 'bg-neutral-subtle text-neutral-secondary border-neutral-border'}">
-            Google: {sspanelStore.user?.google_connected ? 'Terhubung' : 'Belum'}
+            Google: {starshipStore.user?.google_connected ? 'Terhubung' : 'Belum'}
           </span>
         </div>
       </div>
@@ -98,7 +98,7 @@
     <div class="px-5 py-3 rounded-2xl bg-neutral-subtle border border-neutral-border text-right">
       <div class="text-[11px] font-bold uppercase tracking-wider text-neutral-secondary">Sisa Saldo Wallet</div>
       <div class="text-xl font-extrabold text-brand-red font-mono tabular-nums mt-0.5">
-        {formatIDR(sspanelStore.walletBalance)}
+        {formatIDR(starshipStore.walletBalance)}
       </div>
     </div>
   </section>
