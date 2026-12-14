@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import {
     parseRepoOwnerAndName,
     slugifyName,
@@ -42,14 +42,14 @@
 
   async function loadRepos() {
     reposError = '';
-    const res = await sspanelStore.fetchGitHubRepos();
+    const res = await starshipStore.fetchGitHubRepos();
     if (!res.ok) {
       reposError = res.error ?? 'Gagal memuat daftar repository GitHub.';
     }
   }
 
   let filteredRepos = $derived(
-    sspanelStore.githubRepos.filter(
+    starshipStore.githubRepos.filter(
       (r) =>
         r.name.toLowerCase().includes(repoSearch.toLowerCase()) ||
         r.full_name.toLowerCase().includes(repoSearch.toLowerCase()) ||
@@ -66,7 +66,7 @@
 
     const parsed = parseRepoOwnerAndName(repo.full_name || repo.html_url);
     if (parsed) {
-      repoBranches = await sspanelStore.fetchRepoBranches(parsed.owner, parsed.repo);
+      repoBranches = await starshipStore.fetchRepoBranches(parsed.owner, parsed.repo);
     } else {
       repoBranches = [];
     }
@@ -84,7 +84,7 @@
   async function handleLinkGitHub() {
     isLinkingGitHub = true;
     reposError = '';
-    const res = await sspanelStore.connectGitHubIntegration(linkCredential);
+    const res = await starshipStore.connectGitHubIntegration(linkCredential);
     isLinkingGitHub = false;
     if (!res.ok) {
       reposError = res.error ?? 'Gagal menghubungkan GitHub.';
@@ -93,7 +93,7 @@
 
   async function handleRedirectGitHubConnect() {
     reposError = '';
-    const urlRes = await sspanelStore.getGitHubOAuthURL('sspanel_gh_connect');
+    const urlRes = await starshipStore.getGitHubOAuthURL('starship_gh_connect');
     if (urlRes.error || !urlRes.url) {
       reposError = urlRes.error ?? 'Gagal mengambil GitHub Auth URL.';
       return;
@@ -133,7 +133,7 @@
 
     if (sourceTab === 'upload') {
       isSubmitting = true;
-      const res = await sspanelStore.uploadProjectAndDeploy({
+      const res = await starshipStore.uploadProjectAndDeploy({
         name: projectName,
         framework,
         branch,
@@ -159,7 +159,7 @@
     }
 
     isSubmitting = true;
-    const res = await sspanelStore.createProjectAndDeploy({
+    const res = await starshipStore.createProjectAndDeploy({
       name: projectName,
       repo_url: repoUrl,
       branch,
@@ -242,19 +242,19 @@
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-neutral-dark">
-              {sspanelStore.user?.github_connected ? 'Repository GitHub Akun' : 'Mock / Token GitHub Repos'}
+              {starshipStore.user?.github_connected ? 'Repository GitHub Akun' : 'Mock / Token GitHub Repos'}
             </span>
             <button
               type="button"
               onclick={loadRepos}
-              disabled={sspanelStore.isLoadingRepos}
+              disabled={starshipStore.isLoadingRepos}
               class="text-xs font-bold text-brand-red hover:underline cursor-pointer disabled:opacity-50"
             >
-              {sspanelStore.isLoadingRepos ? 'Memuat...' : 'Muat Ulang'}
+              {starshipStore.isLoadingRepos ? 'Memuat...' : 'Muat Ulang'}
             </button>
           </div>
 
-          {#if !sspanelStore.user?.github_connected}
+          {#if !starshipStore.user?.github_connected}
             <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-[11px] text-neutral-secondary leading-snug">
@@ -307,7 +307,7 @@
           </div>
 
           <div class="space-y-2 max-h-[360px] overflow-y-auto pr-1">
-            {#if sspanelStore.isLoadingRepos && filteredRepos.length === 0}
+            {#if starshipStore.isLoadingRepos && filteredRepos.length === 0}
               <p class="py-6 text-center text-xs text-neutral-secondary">Memuat repository dari Control Plane...</p>
             {:else if filteredRepos.length === 0}
               <p class="py-6 text-center text-xs text-neutral-secondary">Tidak ada repository yang cocok.</p>
@@ -419,7 +419,7 @@
         <h2 class="text-lg font-extrabold text-neutral-dark">Konfigurasi Project &amp; Deploy</h2>
         {#if projectName}
           <span class="font-mono text-xs text-neutral-secondary">
-            {slugifyName(projectName)}.sspanel.local
+            {slugifyName(projectName)}.starship.local
           </span>
         {/if}
       </div>
