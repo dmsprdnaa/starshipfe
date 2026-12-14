@@ -29,6 +29,7 @@ import {
   DEFAULT_HOSTING_PACKAGES,
   DEFAULT_VPS_PLANS,
   DEFAULT_VPS_TEMPLATES,
+  isDatabaseTransitioning,
   isTerminalStatus,
   isVPSTransitioning
 } from './types';
@@ -119,6 +120,7 @@ class StarShipStore {
   private toastTimer: number | null = null;
   private pollTimers = new Map<string, number>();
   private vpsPollTimer: number | null = null;
+  private dbPollTimer: number | null = null;
 
   constructor() {
     const session = loadSession();
@@ -665,6 +667,10 @@ class StarShipStore {
         window.clearInterval(this.vpsPollTimer);
         this.vpsPollTimer = null;
       }
+      if (this.dbPollTimer !== null) {
+        window.clearInterval(this.dbPollTimer);
+        this.dbPollTimer = null;
+      }
     }
     this.pollTimers.clear();
   }
@@ -826,10 +832,28 @@ class StarShipStore {
       this.databases = res.databases ?? [];
       this.databaseQuotaUsed = res.quota_used;
       this.databaseQuotaMax = res.quota_max;
+      this.syncDatabasePolling();
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal memuat daftar database.', 'error');
     } finally {
       this.isLoadingDatabases = false;
+    }
+  }
+
+  private syncDatabasePolling() {
+    if (typeof window === 'undefined') return;
+    const needsPoll = this.databases.some((d) => isDatabaseTransitioning(d.status));
+    if (needsPoll && this.dbPollTimer === null) {
+      this.dbPollTimer = window.setInterval(() => {
+        if (!this.token) {
+          this.stopAllPollers();
+          return;
+        }
+        void this.refreshDatabases();
+      }, 2000);
+    } else if (!needsPoll && this.dbPollTimer !== null) {
+      window.clearInterval(this.dbPollTimer);
+      this.dbPollTimer = null;
     }
   }
 
@@ -844,6 +868,7 @@ class StarShipStore {
       const db = await controlPlaneApi.createDatabase(this.apiBaseUrl, this.token, input);
       this.databases = [db, ...this.databases];
       this.databaseQuotaUsed = this.databases.length;
+      this.syncDatabasePolling();
       if (input.project_id) {
         const refreshedPrj = await controlPlaneApi.getProject(
           this.apiBaseUrl,
@@ -854,8 +879,10 @@ class StarShipStore {
       }
       await this.refreshWalletAndStats();
       this.notify(
-        `Database ${db.engine.toUpperCase()} "${db.name}" siap dipakai!${input.project_id ? ' DATABASE_URL disuntikkan ke project.' : ''}`,
-        'success'
+        db.status === 'provisioning'
+          ? `Job db.create "${db.name}" dikirim ke Redis!${input.project_id ? ' Env DB_* & DATABASE_URL siap di project.' : ''}`
+          : `Database ${db.engine.toUpperCase()} "${db.name}" siap dipakai!${input.project_id ? ' Env DB_* & DATABASE_URL disuntikkan ke project.' : ''}`,
+        db.status === 'provisioning' ? 'info' : 'success'
       );
       return { db };
     } catch (err) {
@@ -881,7 +908,10 @@ class StarShipStore {
         projectId
       );
       this.projects = this.projects.map((p) => (p.id === refreshedPrj.id ? refreshedPrj : p));
-      this.notify(`DATABASE_URL disuntikkan ke Env Vars project "${refreshedPrj.name}".`, 'success');
+      this.notify(
+        `DATABASE_URL & DB_* disuntikkan ke "${refreshedPrj.name}". Klik Redeploy agar container memakai env terbaru.`,
+        'success'
+      );
       return true;
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghubungkan database.', 'error');
