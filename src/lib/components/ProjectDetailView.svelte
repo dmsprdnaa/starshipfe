@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { sspanelStore } from '../store.svelte';
+  import { starshipStore } from '../store.svelte';
   import {
     getFrameworkMeta,
+    isDeploymentFailed,
+    isDeploymentLiveReady,
     isTerminalStatus,
-    slugifyName,
     type Deployment,
     type Project,
     type TerminalResult
@@ -38,8 +39,15 @@
 
   // Terminal state
   let terminalCmd = $state('');
+  let terminalStdin = $state('');
+  let showStdinRow = $state(false);
+  let terminalCwd = $state('');
+  let terminalContainerName = $state('');
+  let terminalMode = $state('');
   let isRunningCmd = $state(false);
   let terminalHistory = $state<TerminalResult[]>([]);
+  let cmdHistoryCursor = $state(-1);
+  let terminalViewport = $state<HTMLDivElement | null>(null);
 
   // Settings edit state synced from project
   let editBranch = $state('main');
@@ -61,23 +69,30 @@
 
   onMount(() => {
     void Promise.allSettled([
-      sspanelStore.fetchProjectDeployments(project.id),
-      sspanelStore.fetchProjectDomains(project.id)
+      starshipStore.fetchProjectDeployments(project.id),
+      starshipStore.fetchProjectDomains(project.id)
     ]);
   });
 
-  let domains = $derived(sspanelStore.projectDomainsByProject[project.id] ?? []);
-  let deployments = $derived(sspanelStore.deploymentsFor(project.id));
+  let domains = $derived(starshipStore.projectDomainsByProject[project.id] ?? []);
+  let deployments = $derived(starshipStore.deploymentsFor(project.id));
   let selectedDeployment = $derived<Deployment | undefined>(
     deployments.find((d) => d.id === selectedDeploymentId) ?? deployments[0]
   );
-  let latestReadyUrl = $derived(
-    deployments.find((d) => d.url)?.url ?? `https://${slugifyName(project.name)}.sspanel.local`
+  let activeIsLive = $derived(isDeploymentLiveReady(selectedDeployment));
+  let activeIsFailed = $derived(isDeploymentFailed(selectedDeployment));
+  let activeIsQueued = $derived(selectedDeployment?.status?.toUpperCase() === 'QUEUED');
+  let activeIsBuilding = $derived(
+    selectedDeployment?.status?.toUpperCase() === 'BUILDING' ||
+      selectedDeployment?.status?.toUpperCase() === 'DEPLOYING'
+  );
+  let activeHasUnbuiltReadyMismatch = $derived(
+    Boolean(selectedDeployment && selectedDeployment.status === 'READY' && !activeIsLive)
   );
   let projectMeta = $derived(getFrameworkMeta(project.framework));
 
   function isDataPlaneOfflineError(dep: Deployment | undefined): boolean {
-    if (!dep || dep.status !== 'ERROR') return false;
+    if (!dep || !isDeploymentFailed(dep)) return false;
     const text = `${dep.error_message ?? ''} ${dep.build_logs ?? ''}`.toLowerCase();
     return (
       text.includes('data plane') ||
@@ -90,7 +105,7 @@
   async function triggerRedeploy() {
     if (isTriggering) return;
     isTriggering = true;
-    const res = await sspanelStore.triggerDeployment(project.id, {
+    const res = await starshipStore.triggerDeployment(project.id, {
       branch: project.branch || 'main'
     });
     isTriggering = false;
@@ -102,7 +117,7 @@
 
   function copyText(value: string, label: string) {
     navigator.clipboard?.writeText(value).catch(() => {});
-    sspanelStore.notify(`${label} berhasil disalin.`, 'success');
+    starshipStore.notify(`${label} berhasil disalin.`, 'success');
   }
 
   function downloadLogs(dep: Deployment) {
@@ -126,7 +141,7 @@
       return;
     }
     isAddingDomain = true;
-    const res = await sspanelStore.addProjectDomain(project.id, clean);
+    const res = await starshipStore.addProjectDomain(project.id, clean);
     isAddingDomain = false;
     if (res.error) {
       domainError = res.error;
@@ -138,10 +153,25 @@
   async function runTerminalCommand(cmdOverride?: string) {
     const cmd = (cmdOverride ?? terminalCmd).trim();
     if (!cmd || isRunningCmd) return;
+    if (cmd.toLowerCase() === 'clear') {
+      terminalHistory = [];
+      if (!cmdOverride) terminalCmd = '';
+      cmdHistoryCursor = -1;
+      return;
+    }
+
     isRunningCmd = true;
-    const res = await sspanelStore.execProjectTerminal(project.id, cmd);
+    const res = await starshipStore.execProjectTerminal(project.id, cmd, {
+      cwd: terminalCwd || undefined,
+      stdin: terminalStdin || undefined
+    });
     isRunningCmd = false;
+    cmdHistoryCursor = -1;
+
     if (res.result) {
+      if (res.result.cwd) terminalCwd = res.result.cwd;
+      if (res.result.container_name) terminalContainerName = res.result.container_name;
+      if (res.result.mode) terminalMode = res.result.mode;
       terminalHistory = [...terminalHistory, res.result];
       if (!cmdOverride) terminalCmd = '';
     } else if (res.error) {
@@ -152,9 +182,45 @@
           output: res.error,
           exit_code: 1,
           authorized: false,
-          plan: 'unauthorized'
+          plan: 'unauthorized',
+          cwd: terminalCwd
         }
       ];
+    }
+
+    queueMicrotask(() => {
+      if (terminalViewport) {
+        terminalViewport.scrollTop = terminalViewport.scrollHeight;
+      }
+    });
+  }
+
+  function handleTerminalKeydown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      terminalHistory = [];
+      return;
+    }
+    const executedCmds = terminalHistory.map((h) => h.command).filter(Boolean);
+    if (executedCmds.length === 0) return;
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const nextIdx =
+        cmdHistoryCursor === -1 ? executedCmds.length - 1 : Math.max(0, cmdHistoryCursor - 1);
+      cmdHistoryCursor = nextIdx;
+      terminalCmd = executedCmds[nextIdx] ?? '';
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cmdHistoryCursor === -1) return;
+      const nextIdx = cmdHistoryCursor + 1;
+      if (nextIdx >= executedCmds.length) {
+        cmdHistoryCursor = -1;
+        terminalCmd = '';
+      } else {
+        cmdHistoryCursor = nextIdx;
+        terminalCmd = executedCmds[nextIdx] ?? '';
+      }
     }
   }
 
@@ -162,11 +228,11 @@
     e.preventDefault();
     if (isSaving) return;
     if (envHasError) {
-      sspanelStore.notify('Perbaiki key Environment Variable yang tidak valid terlebih dahulu.', 'error');
+      starshipStore.notify('Perbaiki key Environment Variable yang tidak valid terlebih dahulu.', 'error');
       return;
     }
     isSaving = true;
-    await sspanelStore.updateProjectConfig(project.id, {
+    await starshipStore.updateProjectConfig(project.id, {
       branch: editBranch.trim() || 'main',
       env_vars: editEnvVars
     });
@@ -176,7 +242,7 @@
   async function confirmDelete() {
     if (isDeleting) return;
     isDeleting = true;
-    const ok = await sspanelStore.deleteProject(project.id);
+    const ok = await starshipStore.deleteProject(project.id);
     isDeleting = false;
     showDeleteConfirm = false;
     if (ok) {
@@ -230,7 +296,7 @@
       <div class="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
-          onclick={() => sspanelStore.fetchProjectDeployments(project.id)}
+          onclick={() => starshipStore.fetchProjectDeployments(project.id)}
           class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
         >
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
@@ -259,37 +325,120 @@
       </div>
     </div>
 
-    <!-- URL Bar -->
-    <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">public</span>
-        <span class="text-xs font-bold text-neutral-secondary flex-shrink-0">Endpoint URL:</span>
+    <!-- URL & Runtime Status Bar -->
+    {#if activeIsLive && selectedDeployment?.url}
+      <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <span class="material-symbols-outlined text-[18px] text-emerald-700 flex-shrink-0" aria-hidden="true">public</span>
+          <span class="text-xs font-bold text-emerald-900 flex-shrink-0">Live URL:</span>
+          <a
+            href={selectedDeployment.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-mono text-xs sm:text-sm font-bold text-emerald-950 hover:text-brand-red underline truncate"
+          >
+            {selectedDeployment.url}
+          </a>
+          {#if selectedDeployment.container_name}
+            <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200 font-mono text-[11px] font-semibold text-emerald-800">
+              {selectedDeployment.container_name}
+            </span>
+          {/if}
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            onclick={() => copyText(selectedDeployment?.url || '', 'URL')}
+            class="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100/60 text-xs font-bold text-neutral-dark cursor-pointer"
+          >
+            Salin URL
+          </button>
+          <button
+            type="button"
+            onclick={() => onPreviewSite(project, selectedDeployment)}
+            class="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-100/60 text-xs font-bold text-neutral-dark cursor-pointer"
+          >
+            Info Preview
+          </button>
+          <a
+            href={selectedDeployment.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+          >
+            <span>Open App</span>
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
+          </a>
+        </div>
+      </div>
+    {:else if activeIsFailed || activeHasUnbuiltReadyMismatch}
+      <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <span class="material-symbols-outlined text-[18px] text-red-700 flex-shrink-0" aria-hidden="true">error</span>
+          <span class="text-xs font-extrabold text-red-900">Project belum ter-build ke Docker</span>
+          {#if selectedDeployment?.error_code}
+            <span class="px-2 py-0.5 rounded bg-white border border-red-200 font-mono text-[11px] font-bold text-red-800">
+              {selectedDeployment.error_code}
+            </span>
+          {/if}
+          <span class="px-2 py-0.5 rounded bg-white border border-red-200 font-mono text-[11px] text-red-800">
+            docker: {selectedDeployment?.docker_status || 'NOT_BUILT'}
+          </span>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            onclick={() => (activeTab = 'deployments')}
+            class="px-3 py-1.5 rounded-xl bg-white border border-red-200 hover:bg-red-100 text-xs font-bold text-red-900 cursor-pointer"
+          >
+            Lihat Build Logs
+          </button>
+          <button
+            type="button"
+            disabled={isTriggering}
+            onclick={triggerRedeploy}
+            class="px-3 py-1.5 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+          >
+            Redeploy
+          </button>
+        </div>
+      </div>
+    {:else if activeIsBuilding}
+      <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-amber-700 animate-spin flex-shrink-0" aria-hidden="true">progress_activity</span>
+          <span class="text-xs font-bold text-amber-900">Sedang clone, build &amp; menyiapkan container Docker...</span>
+        </div>
+        <span class="px-2.5 py-1 rounded-lg bg-white border border-amber-200 font-mono text-[11px] font-bold text-amber-900 flex-shrink-0">
+          docker: {selectedDeployment?.docker_status || selectedDeployment?.status || 'BUILDING'}
+        </span>
+      </div>
+    {:else if activeIsQueued}
+      <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-slate-600 flex-shrink-0" aria-hidden="true">schedule</span>
+          <span class="text-xs font-bold text-slate-800">Menunggu worker Data Plane...</span>
+        </div>
+        <span class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border font-mono text-[11px] font-semibold text-slate-700 flex-shrink-0">
+          docker: {selectedDeployment?.docker_status || 'QUEUED'}
+        </span>
+      </div>
+    {:else}
+      <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-slate-500 flex-shrink-0" aria-hidden="true">dns</span>
+          <span class="text-xs font-semibold text-neutral-secondary">Project belum ter-build ke container Docker.</span>
+        </div>
         <button
           type="button"
-          onclick={() => onPreviewSite(project, selectedDeployment)}
-          class="font-mono text-xs sm:text-sm font-bold text-neutral-dark hover:text-brand-red underline truncate text-left cursor-pointer"
+          disabled={isTriggering}
+          onclick={triggerRedeploy}
+          class="px-3.5 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer flex-shrink-0"
         >
-          {selectedDeployment?.url || latestReadyUrl}
+          Trigger Deploy
         </button>
       </div>
-      <div class="flex items-center gap-2 flex-shrink-0">
-        <button
-          type="button"
-          onclick={() => copyText(selectedDeployment?.url || latestReadyUrl, 'URL')}
-          class="px-3 py-1.5 rounded-xl bg-white border border-neutral-border hover:bg-neutral-muted text-xs font-bold text-neutral-dark cursor-pointer"
-        >
-          Salin URL
-        </button>
-        <button
-          type="button"
-          onclick={() => onPreviewSite(project, selectedDeployment)}
-          class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-        >
-          <span>Info Preview</span>
-          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
-        </button>
-      </div>
-    </div>
+    {/if}
 
     <!-- Sub-Navigation Tabs -->
     <div class="flex flex-wrap items-center gap-2 pt-1" role="tablist" aria-label="Menu project">
@@ -310,7 +459,7 @@
         aria-selected={activeTab === 'domains'}
         onclick={() => {
           activeTab = 'domains';
-          void sspanelStore.fetchProjectDomains(project.id);
+          void starshipStore.fetchProjectDomains(project.id);
         }}
         class="px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer {activeTab === 'domains'
           ? 'bg-neutral-dark text-white'
@@ -406,39 +555,95 @@
                 <StatusBadge status={selectedDeployment.status} />
               </div>
               <p class="text-xs text-neutral-secondary mt-1">
-                Build <code class="font-mono">{selectedDeployment.build_id || '-'}</code> • Worker <code class="font-mono">{selectedDeployment.node_id || (selectedDeployment.status === 'QUEUED' ? 'redis:serverless:cmd (menunggu worker)' : 'fallback DATA_PLANE_URL')}</code>
+                Build <code class="font-mono">{selectedDeployment.build_id || '-'}</code> • Worker <code class="font-mono">{selectedDeployment.node_id || (selectedDeployment.status === 'QUEUED' ? 'redis:serverless:cmd (menunggu worker)' : 'fallback DATA_PLANE_URL')}</code> • Docker <code class="font-mono">{selectedDeployment.docker_status || (selectedDeployment.container_deployed ? 'RUNNING' : 'NOT_BUILT')}</code>
               </p>
             </div>
 
             {#if !isTerminalStatus(selectedDeployment.status)}
               <button
                 type="button"
-                onclick={() => sspanelStore.cancelDeployment(selectedDeployment.id, project.id)}
-                class="px-4 py-2 rounded-xl border border-red-300 bg-brand-red-subtle hover:bg-red-100 text-red-800 text-xs font-bold cursor-pointer"
+                onclick={() => starshipStore.cancelDeployment(selectedDeployment.id, project.id)}
+                class="px-4 py-2 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-bold cursor-pointer"
               >
                 Cancel Build
               </button>
             {/if}
           </div>
 
-          {#if selectedDeployment.status === 'ERROR'}
-            <div class="mx-6 mt-5 p-4 rounded-2xl bg-brand-red-subtle border border-red-200 space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-extrabold text-red-800">Status ERROR dari Control Plane</span>
+          {#if isDeploymentLiveReady(selectedDeployment)}
+            <div class="mx-6 mt-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs font-extrabold text-emerald-900">Container Docker Aktif</span>
+                  <span class="px-2 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[11px] font-bold text-emerald-800">
+                    {selectedDeployment.docker_status || 'RUNNING'}
+                  </span>
+                </div>
+                <p class="text-xs font-mono text-emerald-900 break-all">
+                  Container: {selectedDeployment.container_name || '-'}
+                  {#if selectedDeployment.image_name}
+                    • Image: {selectedDeployment.image_name}
+                  {/if}
+                </p>
+              </div>
+              <a
+                href={selectedDeployment.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex-shrink-0"
+              >
+                <span>Open App</span>
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
+              </a>
+            </div>
+          {:else if selectedDeployment.status === 'QUEUED'}
+            <div class="mx-6 mt-5 p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 text-xs font-bold text-slate-800">
+                <span class="material-symbols-outlined text-[18px] text-slate-600" aria-hidden="true">schedule</span>
+                <span>Menunggu worker Data Plane...</span>
+              </div>
+              <span class="font-mono text-[11px] text-slate-600">
+                container_deployed: false • docker: {selectedDeployment.docker_status || 'QUEUED'}
+              </span>
+            </div>
+          {:else if selectedDeployment.status === 'BUILDING' || selectedDeployment.status === 'DEPLOYING'}
+            <div class="mx-6 mt-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 text-xs font-bold text-amber-900">
+                <span class="material-symbols-outlined text-[18px] text-amber-700 animate-spin" aria-hidden="true">progress_activity</span>
+                <span>Sedang clone, build &amp; menyiapkan container Docker...</span>
+              </div>
+              <span class="font-mono text-[11px] text-amber-800">
+                container_deployed: false • docker: {selectedDeployment.docker_status || selectedDeployment.status}
+              </span>
+            </div>
+          {:else if isDeploymentFailed(selectedDeployment) || activeHasUnbuiltReadyMismatch}
+            <div class="mx-6 mt-5 p-4 rounded-2xl bg-red-50 border border-red-200 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-extrabold text-red-900">Build Failed — Project belum ter-build ke Docker</span>
+                  {#if selectedDeployment.error_code}
+                    <span class="px-2 py-0.5 rounded bg-white border border-red-200 font-mono text-[11px] font-bold text-red-800">
+                      {selectedDeployment.error_code}
+                    </span>
+                  {/if}
+                  <span class="px-2 py-0.5 rounded bg-white border border-red-200 font-mono text-[11px] text-red-800">
+                    docker: {selectedDeployment.docker_status || 'NOT_BUILT'}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onclick={triggerRedeploy}
-                  class="px-3 py-1 rounded-lg bg-brand-red text-white text-[11px] font-bold cursor-pointer"
+                  class="px-3 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-bold cursor-pointer"
                 >
                   Coba Trigger Ulang
                 </button>
               </div>
-              <p class="text-xs text-red-900 font-mono break-words">
-                {selectedDeployment.error_message || 'Build mengalami kegagalan.'}
+              <p class="text-xs text-red-950 font-mono break-words">
+                {selectedDeployment.error_message || 'Container belum aktif atau build mengalami kegagalan.'}
               </p>
               {#if isDataPlaneOfflineError(selectedDeployment)}
-                <p class="text-[11px] text-neutral-dark bg-white/80 rounded-xl p-2.5 border border-red-200/70">
-                  Koneksi Frontend → Control Plane sudah sukses (deployment tersimpan &amp; didispatch). Error ini muncul normal karena node <code class="font-mono">data-plan</code> belum dijalankan pada fase testing lokal ini.
+                <p class="text-[11px] text-neutral-dark bg-white/90 rounded-xl p-2.5 border border-red-200">
+                  Koneksi Frontend → Control Plane sudah sukses (deployment tersimpan &amp; didispatch). Error ini muncul karena worker <code class="font-mono">data-plan</code> belum dijalankan atau belum terjangkau.
                 </p>
               {/if}
             </div>
@@ -527,7 +732,7 @@
 
         {#if domains.length === 0}
           <div class="p-8 rounded-2xl border border-dashed border-neutral-border bg-neutral-subtle/60 text-center text-xs text-neutral-secondary">
-            Belum ada custom domain terpasang. Subdomain bawaan <code class="font-mono text-neutral-dark">{slugifyName(project.name)}.sspanel.local</code> tetap aktif otomatis.
+            Belum ada custom domain terpasang. Aplikasi tetap dapat diakses langsung melalui endpoint URL container Data Plane setelah build berstatus <code class="font-mono text-neutral-dark">READY</code>.
           </div>
         {:else}
           <div class="space-y-3">
@@ -548,7 +753,7 @@
                     {#if dom.status !== 'active'}
                       <button
                         type="button"
-                        onclick={() => sspanelStore.verifyProjectDomain(project.id, dom.id)}
+                        onclick={() => starshipStore.verifyProjectDomain(project.id, dom.id)}
                         class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                       >
                         Verifikasi DNS
@@ -556,7 +761,7 @@
                     {/if}
                     <button
                       type="button"
-                      onclick={() => sspanelStore.deleteProjectDomain(project.id, dom.id)}
+                      onclick={() => starshipStore.deleteProjectDomain(project.id, dom.id)}
                       class="px-3 py-1.5 rounded-xl border border-red-200 bg-brand-red-subtle text-red-800 text-xs font-bold cursor-pointer"
                     >
                       Hapus
@@ -566,7 +771,7 @@
 
                 <div class="p-3 rounded-xl bg-white border border-neutral-border font-mono text-[11px] text-neutral-secondary space-y-1">
                   <div>CNAME Target: <strong class="text-neutral-dark">{dom.dns_target}</strong></div>
-                  <div>TXT Record (<code class="text-neutral-dark">_sspanel-verify</code>): <strong class="text-neutral-dark break-all">{dom.verification_token}</strong></div>
+                  <div>TXT Record (<code class="text-neutral-dark">_starship-verify</code>): <strong class="text-neutral-dark break-all">{dom.verification_token}</strong></div>
                 </div>
               </div>
             {/each}
@@ -575,54 +780,121 @@
       </section>
     </div>
   {:else if activeTab === 'terminal'}
-    <!-- Authorized Web Terminal Tab -->
+    <!-- Per-Project Container Web Terminal Tab -->
     <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-extrabold text-neutral-dark">Terminal Project Terotorisasi</h2>
+          <h2 class="text-lg font-extrabold text-neutral-dark">Terminal Project ({project.name})</h2>
           <p class="text-xs text-neutral-secondary mt-0.5">
-            Eksekusi command diagnostik container melalui <code class="font-mono">POST /api/v1/projects/{project.id}/terminal</code> hanya oleh pemilik project yang sah.
+            Jalankan perintah shell langsung di container project (misal <code class="font-mono text-neutral-dark">php artisan migrate --force</code>, <code class="font-mono text-neutral-dark">npm run</code>, <code class="font-mono text-neutral-dark">ls -la</code>, <code class="font-mono text-neutral-dark">cd</code>) melalui Data Plane / Redis Streams.
           </p>
         </div>
-        <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold font-mono">
-          AUTHORIZED: {sspanelStore.user?.email}
-        </span>
+        <div class="flex flex-wrap items-center gap-2">
+          {#if terminalMode}
+            <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark text-xs font-bold font-mono">
+              {terminalMode}
+            </span>
+          {/if}
+          <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold font-mono">
+            AUTHORIZED: {starshipStore.user?.email}
+          </span>
+        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        {#each ['help', 'whoami', 'pwd', 'ls', 'env', 'df -h', 'status'] as quickCmd (quickCmd)}
-          <button
-            type="button"
-            onclick={() => runTerminalCommand(quickCmd)}
-            class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-xs font-bold text-neutral-dark cursor-pointer"
-          >
-            $ {quickCmd}
-          </button>
-        {/each}
-      </div>
-
-      <div class="rounded-2xl bg-neutral-dark border border-slate-800 overflow-hidden">
-        <div class="px-4 py-2.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-300">
-          <span>sspanel-shell — /workspace/{project.id}</span>
-          <button
-            type="button"
-            onclick={() => (terminalHistory = [])}
-            class="text-slate-400 hover:text-white cursor-pointer"
-          >
-            Bersihkan
-          </button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          {#each ['php artisan migrate --force', 'php artisan migrate:status', 'php artisan optimize:clear', 'composer --version', 'ls -la', 'pwd', 'env', 'ps aux'] as quickCmd (quickCmd)}
+            <button
+              type="button"
+              disabled={isRunningCmd}
+              onclick={() => runTerminalCommand(quickCmd)}
+              class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted disabled:opacity-50 font-mono text-xs font-bold text-neutral-dark cursor-pointer"
+            >
+              $ {quickCmd}
+            </button>
+          {/each}
         </div>
 
-        <div class="p-4 space-y-3 font-mono text-xs text-slate-100 max-h-[340px] min-h-[200px] overflow-y-auto terminal-scroll">
+        <button
+          type="button"
+          onclick={() => (showStdinRow = !showStdinRow)}
+          class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+        >
+          {showStdinRow ? 'Tutup Stdin' : '+ Input Stdin'}
+        </button>
+      </div>
+
+      {#if showStdinRow}
+        <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-1.5">
+          <label for="project-terminal-stdin" class="block text-xs font-bold text-neutral-dark">
+            Stdin Opsional (dikirim saat command butuh input interaktif, contoh: <code class="font-mono">yes</code>)
+          </label>
+          <input
+            id="project-terminal-stdin"
+            type="text"
+            bind:value={terminalStdin}
+            placeholder="yes"
+            class="w-full px-3.5 py-2 rounded-xl bg-white border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:outline-none"
+          />
+        </div>
+      {/if}
+
+      <div class="rounded-2xl bg-neutral-dark border border-slate-800 overflow-hidden">
+        <div class="px-4 py-2.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+          <span class="truncate">
+            {terminalContainerName || `starship_container_${project.id}`} — {terminalCwd || 'workdir default'}
+          </span>
+          <div class="flex items-center gap-3">
+            <button
+              type="button"
+              onclick={() => {
+                const fullLog = terminalHistory
+                  .map((h) => `$ ${h.command}\n${h.output}`)
+                  .join('\n\n');
+                copyText(fullLog || '(kosong)', 'Output Terminal');
+              }}
+              class="text-slate-300 hover:text-white cursor-pointer"
+            >
+              Salin Output
+            </button>
+            <button
+              type="button"
+              onclick={() => (terminalHistory = [])}
+              class="text-slate-300 hover:text-white cursor-pointer"
+            >
+              Bersihkan (Ctrl+L)
+            </button>
+          </div>
+        </div>
+
+        <div
+          bind:this={terminalViewport}
+          class="p-4 space-y-3.5 font-mono text-xs text-slate-100 max-h-[420px] min-h-[240px] overflow-y-auto terminal-scroll"
+        >
           {#if terminalHistory.length === 0}
-            <div class="text-slate-400">
-              Ketik <code class="text-emerald-400">help</code> atau pilih salah satu tombol perintah cepat di atas.
+            <div class="text-slate-300 space-y-1">
+              <div>Siap mengeksekusi perintah di container project <span class="text-emerald-300 font-bold">{project.name}</span>.</div>
+              <div class="text-slate-400">Tips: gunakan <code class="text-emerald-300">php artisan migrate --force</code> untuk migrasi Laravel non-interaktif, dan tombol ↑ / ↓ untuk riwayat perintah.</div>
             </div>
           {:else}
             {#each terminalHistory as entry, idx (idx)}
               <div class="space-y-1">
-                <div class="text-emerald-400 font-bold">$ {entry.command}</div>
-                <pre class="whitespace-pre-wrap break-words {entry.exit_code === 0 ? 'text-slate-200' : 'text-red-300'}">{entry.output}</pre>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="text-emerald-300 font-bold break-all">
+                    <span class="text-slate-400 font-normal">{entry.cwd || terminalCwd || '~'}$</span> {entry.command}
+                  </div>
+                  <div class="flex items-center gap-2 text-[10px] tabular-nums">
+                    {#if typeof entry.duration_ms === 'number' && entry.duration_ms > 0}
+                      <span class="text-slate-400">{entry.duration_ms.toFixed(0)} ms</span>
+                    {/if}
+                    <span class="px-1.5 py-0.5 rounded {entry.exit_code === 0 ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-red-950 text-red-200 border border-red-800'}">
+                      exit {entry.exit_code}
+                    </span>
+                  </div>
+                </div>
+                {#if entry.output}
+                  <pre class="whitespace-pre-wrap break-words {entry.exit_code === 0 ? 'text-slate-100' : 'text-red-200'}">{entry.output}</pre>
+                {/if}
               </div>
             {/each}
           {/if}
@@ -633,23 +905,26 @@
             e.preventDefault();
             void runTerminalCommand();
           }}
-          class="p-3 bg-slate-950 border-t border-slate-800 flex gap-2"
+          class="p-3 bg-slate-950 border-t border-slate-800 flex items-center gap-2"
         >
           <label for="project-terminal-input" class="sr-only">Perintah terminal</label>
-          <span class="px-2 py-2 font-mono text-xs text-emerald-400 font-bold">$</span>
+          <span class="px-2 py-2 font-mono text-xs text-emerald-300 font-bold truncate max-w-[180px]">
+            {terminalCwd || '~'}$
+          </span>
           <input
             id="project-terminal-input"
             type="text"
             bind:value={terminalCmd}
-            placeholder="whoami, ls, env, df -h, status..."
-            class="flex-1 bg-transparent font-mono text-xs text-white focus:outline-none placeholder:text-slate-500"
+            onkeydown={handleTerminalKeydown}
+            placeholder="php artisan migrate --force, npm run build, ls -la..."
+            class="flex-1 bg-transparent font-mono text-xs text-white focus:outline-none placeholder:text-slate-400"
           />
           <button
             type="submit"
             disabled={isRunningCmd}
             class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
           >
-            {isRunningCmd ? '...' : 'Jalankan'}
+            {isRunningCmd ? 'Menjalankan...' : 'Jalankan'}
           </button>
         </form>
       </div>
@@ -705,7 +980,7 @@
         <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
           <div>
             <span class="font-bold text-neutral-dark block">Payload URL</span>
-            <code class="font-mono text-neutral-secondary break-all">{sspanelStore.apiBaseUrl}/api/v1/webhooks/github</code>
+            <code class="font-mono text-neutral-secondary break-all">{starshipStore.apiBaseUrl}/api/v1/webhooks/github</code>
           </div>
           <div>
             <span class="font-bold text-neutral-dark block">Content type &amp; Event</span>
