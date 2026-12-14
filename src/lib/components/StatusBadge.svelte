@@ -39,11 +39,18 @@
       label: 'READY'
     },
     ERROR: {
-      bg: 'bg-brand-red-subtle',
+      bg: 'bg-red-50',
       text: 'text-red-800',
       border: 'border-red-200',
-      dot: 'bg-brand-red',
-      label: 'ERROR'
+      dot: 'bg-red-600',
+      label: 'BUILD FAILED'
+    },
+    FAILED: {
+      bg: 'bg-red-50',
+      text: 'text-red-800',
+      border: 'border-red-200',
+      dot: 'bg-red-600',
+      label: 'BUILD FAILED'
     },
     CANCELED: {
       bg: 'bg-neutral-muted',
@@ -149,15 +156,15 @@
       label: 'DELETED'
     },
     error: {
-      bg: 'bg-brand-red-subtle',
+      bg: 'bg-red-50',
       text: 'text-red-800',
       border: 'border-red-200',
-      dot: 'bg-brand-red',
+      dot: 'bg-red-600',
       label: 'ERROR'
     }
   };
 
-  let cfg = $derived(styleMap[status] ?? styleMap.QUEUED);
+  let cfg = $derived(styleMap[status] ?? styleMap[status.toUpperCase()] ?? styleMap.QUEUED);
 </script>
 
 <span
