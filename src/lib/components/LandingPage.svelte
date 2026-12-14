@@ -2,6 +2,9 @@
   import { onMount } from 'svelte';
   import { sspanelStore } from '../store.svelte';
   import { formatIDR } from '../types';
+  import BrandLogo from './BrandLogo.svelte';
+  import FeatureArtwork from './FeatureArtwork.svelte';
+  import FrameworkBadge from './FrameworkBadge.svelte';
 
   let {
     onNavigate
@@ -9,25 +12,92 @@
     onNavigate: (page: 'landing' | 'login' | 'dashboard', tab?: 'projects' | 'vps') => void;
   } = $props();
 
+  let isScrolled = $state(false);
+  let isMobileNavOpen = $state(false);
+  let activeInfoModal = $state<'docs' | 'sla' | 'terms' | 'privacy' | 'support' | null>(null);
+
+  const infoModalContent: Record<
+    'docs' | 'sla' | 'terms' | 'privacy' | 'support',
+    { title: string; subtitle: string; points: string[] }
+  > = {
+    docs: {
+      title: 'Dokumentasi Singkat SSPanel',
+      subtitle: 'Panduan cepat mulai deploy aplikasi web maupun Cloud VPS.',
+      points: [
+        '1. Hubungkan akun GitHub atau masukkan URL repository Git Anda.',
+        '2. Pilih preset framework (Next.js, Vite, Svelte, Go, atau Static) dan atur Environment Variables.',
+        '3. Klik Deploy — setiap push ke branch target akan memicu update otomatis.',
+        '4. Untuk Cloud VPS, tambahkan SSH public key Anda lalu pilih sistem operasi Debian 13 atau Ubuntu 24.04.'
+      ]
+    },
+    sla: {
+      title: 'Status Layanan & SLA 99.9%',
+      subtitle: 'Komitmen keandalan infrastruktur node dan jaringan SSPanel.',
+      points: [
+        'Uptime target 99.9% untuk seluruh node Shared Hosting dan Cloud VPS KVM.',
+        'Pemantauan kesehatan server, CPU, dan memori berjalan otomatis setiap saat.',
+        'Pemeliharaan terjadwal diumumkan minimal 24 jam sebelumnya melalui dashboard.'
+      ]
+    },
+    terms: {
+      title: 'Syarat & Ketentuan Layanan',
+      subtitle: 'Ringkasan aturan penggunaan platform SSPanel Cloud Hosting.',
+      points: [
+        'Pengguna bertanggung jawab atas kode, konten, serta keamanan kredensial yang dijalankan.',
+        'Penggunaan untuk aktivitas ilegal, spam, phishing, atau penyalahgunaan jaringan tidak diperbolehkan.',
+        'Skema Pay-As-You-Go menghitung pemakaian per jam dengan batas maksimal tagihan bulanan sesuai paket.'
+      ]
+    },
+    privacy: {
+      title: 'Kebijakan Privasi',
+      subtitle: 'Bagaimana SSPanel melindungi data akun dan rahasia aplikasi Anda.',
+      points: [
+        'Environment variables dan API key dienkripsi serta disensor otomatis dari log publik.',
+        'Data autentikasi (email, OAuth GitHub/Google) hanya digunakan untuk pengelolaan akun dan akses panel.',
+        'SSPanel tidak membagikan atau menjual data pengguna kepada pihak ketiga.'
+      ]
+    },
+    support: {
+      title: 'Hubungi Dukungan SSPanel',
+      subtitle: 'Tim teknis siap membantu kendala deploy, domain, dan Cloud VPS.',
+      points: [
+        'Email Support: support@sspanel.id (estimasi respons < 2 jam kerja).',
+        'Bantuan migrasi awal gratis untuk UMKM, pelajar, dan project baru.',
+        'Masuk ke Dashboard untuk melihat riwayat deployment, log build, dan status server secara langsung.'
+      ]
+    }
+  };
+
+  function cleanPackageTagline(raw: string): string {
+    return raw
+      .replace(/^Pay-As-You-Go\s+Rp\s*[\d.,]+\s*\/jam\s*[•·-]?\s*(Maks\.\s*Rp\s*[\d.,]+\s*\/(?:bulan|bln)\.?)?\s*/i, '')
+      .replace(/^untuk\s+/i, 'Ideal untuk ')
+      .trim() || raw;
+  }
+
+  function cleanVpsDescription(raw: string): string {
+    return raw
+      .replace(/^Pay-As-You-Go\s+Rp\s*[\d.,]+\s*\/jam\s*\([^)]*\),?\s*/i, '')
+      .replace(/\s*—\s*bayar setelah tambah VM\.?$/i, '.')
+      .replace(/^akses\s+/i, 'Akses ')
+      .trim() || raw;
+  }
+
+  const sortedVpsPlans = $derived(
+    [...sspanelStore.vpsPlans].sort(
+      (a, b) => (a.hourly_rate_idr ?? a.price_idr) - (b.hourly_rate_idr ?? b.price_idr)
+    )
+  );
+
+  const minVpsHourlyRate = $derived(sortedVpsPlans[0]?.hourly_rate_idr ?? 77);
+
   onMount(() => {
-    lastScrollY = window.scrollY;
+    isScrolled = window.scrollY > 24;
     void Promise.allSettled([
       sspanelStore.refreshVPSPlans(),
       sspanelStore.refreshPackages()
     ]);
-
-    return () => {
-      if (scrollTimeout) {
-        window.clearTimeout(scrollTimeout);
-        scrollTimeout = null;
-      }
-    };
   });
-
-  let isNavbarVisible = $state(true);
-  let isMobileNavOpen = $state(false);
-  let scrollTimeout: number | null = null;
-  let lastScrollY = 0;
 
   const heroServices = [
     { icon: 'dns', label: 'Shared hosting' },
@@ -98,8 +168,8 @@
         heroOrbitThird.style.transform = `translate(calc(-50% + ${driftX}px), ${driftY}px) scale(${scale})`;
       }
 
-      const stageWidth = heroIconStage?.clientWidth ?? 460;
-      const step = stageWidth < 400 ? 52 : 72;
+      const stageWidth = heroIconStage?.clientWidth ?? 544;
+      const step = stageWidth < 420 ? 54 : 74;
       for (let index = 0; index < total; index += 1) {
         const icon = heroIconRefs[index];
         const highlight = heroIconHighlightRefs[index];
@@ -110,7 +180,7 @@
         const focus = smoothstep(1 - absoluteDistance / 0.85);
         const scale = 0.66 + 0.34 * focus;
         const arcY = absoluteDistance * absoluteDistance;
-        const opacity = absoluteDistance > 2.75 ? Math.max(0, 1 - (absoluteDistance - 2.75) / 0.72) : 1;
+        const opacity = absoluteDistance > 1.8 ? Math.max(0, 1 - (absoluteDistance - 1.8) / 0.85) : 1;
 
         icon.style.transform = `translate3d(calc(-50% + ${distance * step}px), calc(-50% + ${arcY}px), 0) scale(${scale})`;
         icon.style.opacity = String(opacity);
@@ -130,23 +200,23 @@
   const faqs = [
     {
       q: 'Bagaimana cara deploy website di SSPanel?',
-      a: 'Cukup masuk menggunakan akun email atau GitHub melalui Control Plane, hubungkan repository Git, pilih branch dan framework (Next.js, Vite, Svelte, Go, atau Static), lalu klik Deploy.'
+      a: 'Cukup masuk dengan akun email, GitHub, atau Google, hubungkan repository Git Anda, pilih branch serta framework (Next.js, Vite, Svelte, Go, atau Static), lalu klik Deploy.'
     },
     {
       q: 'Framework apa saja yang didukung saat ini?',
-      a: 'SSPanel mendukung preset Next.js, Vite / React / Vue, Svelte / SvelteKit, Go Backend / Web, serta HTML/CSS/JS statis. Pengaturan proyek dan environment variables dikelola langsung oleh Control Plane.'
+      a: 'SSPanel mendukung Next.js, Vite / React / Vue, Svelte / SvelteKit, Go Backend / Web, serta website statis HTML/CSS/JS. Pengaturan build dan environment variables dapat diatur langsung dari dashboard.'
     },
     {
       q: 'Apakah mendukung auto-deploy setiap git push?',
-      a: 'Ya. Control Plane menyediakan endpoint webhook GitHub yang memverifikasi signature HMAC-SHA256 (X-Hub-Signature-256). Setiap push ke branch target langsung memicu deployment baru.'
+      a: 'Ya. Setelah terhubung ke GitHub, setiap push ke branch utama otomatis memicu build dan deployment versi terbaru tanpa perlu konfigurasi server manual.'
     },
     {
       q: 'Bagaimana keamanan Environment Variables & private repository?',
-      a: 'Environment variables dikelola per project oleh Control Plane dan disuntikkan saat build, sementara file .env* difilter dan nilai token disensor dari build logs.'
+      a: 'Seluruh environment variables disimpan terenkripsi per project, disuntikkan hanya saat proses build, dan tidak pernah terekspos ke publik maupun riwayat log.'
     },
     {
       q: 'Apa perbedaan paket Pemula, Menengah, dan Cloud VPS?',
-      a: 'Paket Pemula (Rp 20.000/bln) menyediakan 1 GB RAM, 1 Core, 5 GB storage, 3 database PostgreSQL/MySQL, dan terminal terotorisasi. Paket Menengah (Rp 45.000/bln) menggandakan RAM/CPU/storage serta kuota hingga 10 database. Sedangkan Cloud VPS (Rp 120.000/bln) memberi VM KVM 4 Core / 4 GB RAM dengan konfigurasi cloud-init dan pembayaran setelah tambah VM/VPS.'
+      a: 'Paket Pemula (maks. Rp 20.000/bln) cocok untuk website UMKM atau belajar dengan 1 Core, 1 GB RAM, dan 3 database. Paket Menengah (maks. Rp 45.000/bln) menggandakan resource dengan kuota hingga 10 database. Sedangkan Cloud VPS memberi virtual machine KVM terisolasi dengan akses root SSH penuh dan pembayaran fleksibel setelah VM aktif.'
     }
   ];
 
@@ -156,43 +226,23 @@
   }
 
   function handleScroll() {
-    if (typeof window === 'undefined' || isMobileNavOpen) return;
-    const y = window.scrollY;
-
-    if (y < 40 || y < lastScrollY - 6) {
-      isNavbarVisible = true;
-      if (scrollTimeout) {
-        window.clearTimeout(scrollTimeout);
-        scrollTimeout = null;
-      }
-      lastScrollY = y;
-      return;
-    }
-
-    if (y > lastScrollY + 6) {
-      isNavbarVisible = false;
-    }
-
-    lastScrollY = y;
-
-    if (!isNavbarVisible) {
-      if (scrollTimeout) window.clearTimeout(scrollTimeout);
-      scrollTimeout = window.setTimeout(() => {
-        isNavbarVisible = true;
-        scrollTimeout = null;
-      }, 420);
-    }
+    if (typeof window === 'undefined') return;
+    isScrolled = window.scrollY > 24;
   }
 
   function handleKeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && isMobileNavOpen) {
-      isMobileNavOpen = false;
+    if (e.key === 'Escape') {
+      if (activeInfoModal) {
+        activeInfoModal = null;
+      } else if (isMobileNavOpen) {
+        isMobileNavOpen = false;
+      }
     }
   }
 
   $effect(() => {
     if (typeof document !== 'undefined') {
-      document.body.style.overflow = isMobileNavOpen ? 'hidden' : '';
+      document.body.style.overflow = isMobileNavOpen || activeInfoModal ? 'hidden' : '';
     }
   });
 </script>
@@ -200,31 +250,18 @@
 <svelte:window onscroll={handleScroll} onkeydown={handleKeydown} />
 
 <div class="min-h-screen bg-white text-neutral-body flex flex-col">
-  <!-- Floating Navbar -->
-  <header
-    class="fixed left-0 right-0 top-4 sm:top-5 z-50 px-4 sm:px-6 floating-nav-enter {isNavbarVisible || isMobileNavOpen
-      ? 'nav-visible'
-      : 'nav-hidden pointer-events-none'}"
-  >
+  <!-- Sticky Floating Navbar -->
+  <header class="fixed left-0 right-0 top-3 sm:top-4 z-50 px-4 sm:px-6 transition-all duration-300">
     <div
-      class="max-w-7xl mx-auto bg-white/95 backdrop-blur-md border border-neutral-border shadow-lg shadow-neutral-dark/5 rounded-full px-5 sm:px-7 py-2.5 sm:py-3 flex items-center justify-between gap-4"
+      class="max-w-7xl mx-auto backdrop-blur-md border rounded-full px-5 sm:px-7 py-2.5 sm:py-3 flex items-center justify-between gap-4 transition-all duration-300 {isScrolled
+        ? 'bg-white/95 border-brand-border shadow-lg shadow-neutral-dark/10'
+        : 'bg-white/85 border-neutral-border shadow-sm'}"
     >
       <a
         href="#top"
-        class="flex items-center gap-2.5 group flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+        class="flex items-center group flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
       >
-        <div
-          class="w-9 h-9 rounded-xl bg-brand-red flex items-center justify-center shadow-md shadow-brand-red/20 group-hover:scale-105 transition-transform"
-        >
-          <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 2.5C12 2.5 7.5 6 7.5 12C7.5 14.5 8.5 17 9.5 18.5L7 21.5H10L12 19L14 21.5H17L14.5 18.5C15.5 17 16.5 14.5 16.5 12C16.5 6 12 2.5 12 2.5ZM12 10.5C11.17 10.5 10.5 9.83 10.5 9C10.5 8.17 11.17 7.5 12 7.5C12.83 7.5 13.5 8.17 13.5 9C13.5 9.83 12.83 10.5 12 10.5Z"
-            />
-          </svg>
-        </div>
-        <span class="font-extrabold text-xl tracking-tight text-neutral-dark">
-          SSPanel<span class="text-brand-red">.</span>
-        </span>
+        <BrandLogo size="md" />
       </a>
 
       <nav class="hidden lg:flex items-center gap-7 text-sm font-semibold text-neutral-secondary" aria-label="Navigasi utama">
@@ -365,13 +402,106 @@
             </button>
             <a
               href="#harga"
-              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 rounded-full bg-transparent hover:bg-white text-neutral-dark font-bold text-sm sm:text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-4 rounded-full bg-white hover:border-brand-red hover:text-brand-red border border-brand-border text-neutral-dark font-bold text-sm sm:text-base shadow-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
             >
               <span>Lihat Paket</span>
               <span class="material-symbols-outlined text-[19px]" aria-hidden="true">arrow_forward</span>
             </a>
           </div>
           <p class="mt-5 text-xs font-medium text-neutral-secondary">Deploy dari Git · Hosting terkelola · VPS fleksibel</p>
+        </div>
+
+        <!-- Product Interface Preview Mockup -->
+        <div class="mt-12 sm:mt-14 max-w-4xl mx-auto" aria-label="Pratinjau antarmuka dashboard SSPanel">
+          <div class="rounded-3xl bg-[#0A0A12] border border-[#2E2A4A] shadow-2xl overflow-hidden text-left">
+            <div class="px-4 sm:px-6 py-3 bg-[#121222] border-b border-white/10 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-400/80" aria-hidden="true"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80" aria-hidden="true"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80" aria-hidden="true"></span>
+                <span class="ml-2 text-[11px] font-mono text-slate-400 hidden sm:inline">app.sspanel.id/dashboard</span>
+              </div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#22D3EE]/15 border border-[#22D3EE]/35 text-[10px] font-mono font-semibold text-[#22D3EE]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
+                Cluster Online · SSL Aktif
+              </span>
+            </div>
+
+            <div class="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-4">
+              <div class="md:col-span-7 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Project Aktif</span>
+                  <span class="text-[11px] font-mono text-[#22D3EE]">Auto-Deploy Git: Aktif</span>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center flex-shrink-0">
+                      <FrameworkBadge stack="nextjs" size={20} />
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold text-white truncate">toko-nusantara-web</div>
+                      <div class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">toko-nusantara.sspanel.id · Next.js</div>
+                    </div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold flex-shrink-0">
+                    ONLINE
+                  </span>
+                </div>
+
+                <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-[#22D3EE]/10 border border-[#22D3EE]/25 flex items-center justify-center flex-shrink-0">
+                      <FrameworkBadge stack="golang" size={20} />
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold text-white truncate">api-kasir-backend</div>
+                      <div class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">api.kasirkita.id · Go + PostgreSQL</div>
+                    </div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-[#7C3AED]/25 text-violet-200 border border-[#7C3AED]/50 text-[10px] font-mono font-bold flex-shrink-0">
+                    SSL AKTIF
+                  </span>
+                </div>
+              </div>
+
+              <div class="md:col-span-5 rounded-2xl bg-[#121222] border border-white/10 p-4 flex flex-col justify-between gap-3">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-bold text-slate-300">Log Deploy Terakhir</span>
+                    <span class="font-mono text-emerald-400">14 dtk</span>
+                  </div>
+                  <div class="rounded-xl bg-[#0A0A12] border border-white/5 p-2.5 font-mono text-[11px] text-slate-300 space-y-1">
+                    <div><span class="text-[#22D3EE]">$</span> git push origin main</div>
+                    <div class="text-slate-400">→ Build selesai tanpa error</div>
+                    <div class="text-emerald-400">✓ Domain &amp; SSL siap diakses</div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-[11px]">
+                  <div>
+                    <div class="text-slate-400">CPU Cluster</div>
+                    <div class="font-mono font-bold text-white">18% terpakai</div>
+                  </div>
+                  <div>
+                    <div class="text-slate-400">Cloud VPS</div>
+                    <div class="font-mono font-bold text-[#22D3EE]">KVM Ready</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Supported Stack Strip -->
+            <div class="px-4 sm:px-6 py-3 bg-[#121222]/80 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-[11px] font-semibold text-slate-400">Siap menjalankan stack modern:</span>
+              <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-200">
+                <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="nextjs" size={14} /> Next.js</span>
+                <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="vite" size={14} /> Vite</span>
+                <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="svelte" size={14} /> Svelte</span>
+                <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="golang" size={14} /> Go</span>
+                <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="static" size={14} /> Static</span>
+              </div>
+            </div>
+          </div>
         </div>
 
       </div>
@@ -386,43 +516,62 @@
     <!-- 3-STEP WORKFLOW -->
     <section id="cara-kerja" class="relative pt-8 sm:pt-10 pb-14 lg:pt-12 lg:pb-20 bg-neutral-surface">
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
-        <div class="max-w-2xl">
+        <div class="max-w-3xl">
           <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
-            Dari Repository ke Live URL dalam 3 Langkah
+            Dari Repository ke Live URL<br class="hidden md:inline" /> dalam 3 Langkah
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary leading-relaxed">
-            Tidak perlu setup Nginx, sertifikat manual, atau SSH ke server. Fokus ke kode, biarkan SSPanel mengelola project dan deploy-nya via Control Plane.
+          <p class="mt-3 text-base text-neutral-secondary leading-relaxed max-w-2xl">
+            Tidak perlu setup Nginx, sertifikat SSL manual, atau konfigurasi server yang rumit. Fokus ke kode, biarkan SSPanel mengelola proses deploy Anda.
           </p>
         </div>
 
         <div class="workflow-steps mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center mb-5">
-              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-5">
+              <div class="w-11 h-11 rounded-2xl bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
+              </div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-[11px] font-semibold text-neutral-dark">
+                <FrameworkBadge stack="github" size={13} /> GitHub &amp; Git
+              </span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">1. Hubungkan GitHub atau URL Repo</h3>
             <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Import repository publik maupun private langsung lewat GitHub OAuth, pilih branch target (<code>main</code>, <code>staging</code>, dll.).
+              Import repository publik maupun private langsung lewat GitHub, lalu pilih branch target (<code>main</code>, <code>staging</code>, dll.).
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#EC4899]/12 text-[#EC4899] flex items-center justify-center mb-5">
-              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-5">
+              <div class="w-11 h-11 rounded-2xl bg-[#22D3EE]/15 text-[#0891B2] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
+              </div>
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border">
+                <FrameworkBadge stack="nextjs" size={14} />
+                <FrameworkBadge stack="vite" size={14} />
+                <FrameworkBadge stack="svelte" size={14} />
+                <FrameworkBadge stack="golang" size={14} />
+              </div>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">2. Atur Framework &amp; Env Vars</h3>
             <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Pilih preset framework dan tempel isi <code>.env</code> langsung dari dashboard Control Plane — rahasia aman dan disensor di logs.
+              Pilih preset framework dan tempel konfigurasi environment langsung dari dashboard — kunci rahasia tersimpan aman dan terenkripsi.
             </p>
           </div>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle">
-            <div class="w-11 h-11 rounded-2xl bg-[#22D3EE]/15 text-[#0891B2] flex items-center justify-center mb-5">
-              <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
+          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-5">
+              <div class="w-11 h-11 rounded-2xl bg-[#0A0A12]/10 text-[#0A0A12] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
+              </div>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-mono font-semibold text-emerald-700">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                *.sspanel.id
+              </span>
             </div>
             <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
             <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Dilengkapi webhook GitHub sehingga tiap <code>git push</code> memicu deployment otomatis via scheduler worker.
+              Setiap kali Anda melakukan <code>git push</code>, aplikasi otomatis dibangun ulang dan langsung live tanpa downtime.
             </p>
           </div>
         </div>
@@ -437,7 +586,7 @@
             Infrastruktur Ringan yang Siap Skala
           </h2>
           <p class="mt-3 text-base text-neutral-secondary leading-relaxed">
-            Didesain sebagai panel mandiri (bukan cPanel) untuk deployment web &amp; backend cepat di atas worker cluster yang transparan.
+            Panel hosting modern yang ringkas dan transparan untuk aplikasi web, API backend, hingga Cloud VPS bisnis Anda.
           </p>
         </div>
 
@@ -445,48 +594,48 @@
           <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Git Push CI/CD Otomatis</h3>
+                <h3 class="text-xl font-extrabold text-neutral-dark">Git Push Auto-Deploy</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Webhook <code>X-Hub-Signature-256</code> langsung memicu build pada commit terbaru, lengkap dengan kemampuan Cancel Build di tengah jalan.
+                  Setiap push ke GitHub otomatis memicu build versi terbaru secara instan, lengkap dengan kontrol batalkan build kapan saja.
                 </p>
               </div>
-              <img src="/icon/icon1.png" alt="" width="128" height="128" loading="lazy" class="eco-img-static w-28 h-28 object-contain flex-shrink-0" />
+              <FeatureArtwork variant="git" />
             </div>
           </div>
 
           <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Smart Worker Scheduler</h3>
+                <h3 class="text-xl font-extrabold text-neutral-dark">Penjadwalan Server Pintar</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Control Plane memantau heartbeat, CPU, RAM, dan readiness <code>/readyz</code> tiap node untuk menaruh deployment di worker paling sehat.
+                  Memantau beban CPU, memori, dan kesehatan server secara real-time untuk menempatkan aplikasi Anda di node paling optimal.
                 </p>
               </div>
-              <img src="/icon/icon2.png" alt="" width="128" height="128" loading="lazy" class="eco-img-static w-28 h-28 object-contain flex-shrink-0" />
+              <FeatureArtwork variant="scheduler" />
             </div>
           </div>
 
           <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Isolasi Env Vars &amp; Secret Redaction</h3>
+                <h3 class="text-xl font-extrabold text-neutral-dark">Keamanan Rahasia &amp; Env Vars</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  <code>.env*</code> difilter otomatis agar tidak bocor ke browser publik, dan seluruh token GitHub/API disensor menjadi <code>[REDACTED]</code> di log.
+                  Variabel konfigurasi dan API key terenkripsi aman per project, sehingga data sensitif tidak pernah bocor ke publik maupun log.
                 </p>
               </div>
-              <img src="/icon/icon3.png" alt="" width="128" height="128" loading="lazy" class="eco-img-static w-28 h-28 object-contain flex-shrink-0" />
+              <FeatureArtwork variant="security" />
             </div>
           </div>
 
           <div class="feature-card eco-card-v2 p-7">
             <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
               <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Path &amp; Subdomain Routing Instan</h3>
+                <h3 class="text-xl font-extrabold text-neutral-dark">Domain &amp; SSL Otomatis</h3>
                 <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Setiap project mendapat URL siap buka (<code>/sites/&lbrace;id&rbrace;/</code> atau subdomain <code>*.sspanel.local</code>) lengkap dengan fallback SPA routing.
+                  Setiap project langsung mendapat URL siap pakai (<code>nama-app.sspanel.id</code>) atau custom domain milikmu sendiri lengkap dengan SSL gratis.
                 </p>
               </div>
-              <img src="/icon/icon4.png" alt="" width="128" height="128" loading="lazy" class="eco-img-static w-28 h-28 object-contain flex-shrink-0" />
+              <FeatureArtwork variant="routing" />
             </div>
           </div>
         </div>
@@ -501,25 +650,25 @@
             Paket Shared Hosting &amp; Cloud VPS SSPanel
           </h2>
           <p class="mt-3 text-base text-neutral-secondary">
-            Mulai dari Rp 20.000/bulan untuk UMKM &amp; pelajar hingga Cloud VPS KVM 4 Core dengan pembayaran fleksibel setelah tambah VM.
+            Mulai dari Rp 20.000/bulan untuk UMKM &amp; pelajar hingga Cloud VPS KVM dengan sistem bayar fleksibel per jam.
           </p>
         </div>
 
-        <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
           {#each sspanelStore.hostingPackages as pkg (pkg.id)}
             <div
-              class="pricing-card rounded-3xl bg-white p-7 flex flex-col justify-between relative {pkg.popular
+              class="pricing-card h-full rounded-3xl bg-white p-7 flex flex-col {pkg.popular
                 ? 'border-2 border-brand-red shadow-card'
                 : 'border border-neutral-border shadow-subtle'}"
             >
-              {#if pkg.popular}
-                <span class="absolute -top-3 right-6 px-3 py-0.5 rounded-full bg-brand-red text-white text-[11px] font-bold uppercase tracking-wider">
-                  Paling Populer
-                </span>
-              {/if}
-              <div>
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="text-lg font-extrabold text-neutral-dark">{pkg.name}</h3>
+              <div class="flex items-start justify-between gap-2 min-h-[3.25rem]">
+                <h3 class="text-lg font-extrabold text-neutral-dark leading-snug">{pkg.name}</h3>
+                <div class="flex flex-wrap items-center justify-end gap-1.5 flex-shrink-0">
+                  {#if pkg.popular}
+                    <span class="px-2.5 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider">
+                      Populer
+                    </span>
+                  {/if}
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold {pkg.category === 'vps'
                     ? 'bg-[#22D3EE]/15 border border-[#22D3EE]/45 text-[#0E7490]'
                     : pkg.popular
@@ -528,109 +677,141 @@
                     {pkg.category === 'vps' ? 'KVM Root' : 'Shared'}
                   </span>
                 </div>
-                <div class="mt-4 flex items-baseline gap-1">
-                  <span class="text-3xl sm:text-4xl font-extrabold text-neutral-dark font-mono tabular-nums">
-                    {formatIDR(pkg.hourly_rate_idr)}
-                  </span>
-                  <span class="text-xs font-bold text-neutral-secondary">/jam</span>
-                </div>
-                <p class="mt-1.5 text-xs font-bold text-emerald-700 font-mono">
-                  Pay-As-You-Go • Maks. {formatIDR(pkg.monthly_cap_idr)}/bulan
-                </p>
-                <p class="mt-2.5 text-sm text-neutral-secondary">{pkg.tagline}</p>
-                {#if pkg.billing_note}
-                  <p class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
-                    {pkg.billing_note}
-                  </p>
-                {/if}
-                <ul class="mt-6 space-y-3 text-sm text-neutral-body border-t border-neutral-border pt-5">
-                  <li class="flex items-center gap-2.5">
-                    <span class="material-symbols-outlined text-[18px] text-emerald-600" aria-hidden="true">check_circle</span>
-                    <span>{pkg.cores} Core CPU • {(pkg.ram_mb / 1024).toFixed(0)} GB RAM • {pkg.storage_gb} GB SSD</span>
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="material-symbols-outlined text-[18px] text-emerald-600" aria-hidden="true">check_circle</span>
-                    <span>
-                      {pkg.category === 'vps'
-                        ? 'Akses full VPS (SSH key + cloud-init)'
-                        : `Hingga ${pkg.max_databases} DB PostgreSQL & MySQL`}
-                    </span>
-                  </li>
-                  <li class="flex items-center gap-2.5">
-                    <span class="material-symbols-outlined text-[18px] text-emerald-600" aria-hidden="true">check_circle</span>
-                    <span>Akses terminal sesuai otorisasi user</span>
-                  </li>
-                </ul>
               </div>
-              <button
-                type="button"
-                onclick={() => goPortal(pkg.category === 'vps' ? 'vps' : 'projects')}
-                class="mt-8 w-full py-3 rounded-full font-bold text-sm transition-colors cursor-pointer {pkg.popular
-                  ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-md shadow-brand-red/20'
-                  : 'bg-[#0A0A12] hover:bg-brand-red text-white'}"
-              >
-                {pkg.category === 'vps' ? 'Tambah VM & Bayar Nanti' : `Pilih ${pkg.name}`}
-              </button>
+
+              <div class="mt-3 flex items-baseline gap-1.5">
+                {#if pkg.category === 'vps'}
+                  <span class="text-xs font-semibold text-neutral-secondary">Mulai</span>
+                {/if}
+                <span class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight tabular-nums">
+                  {pkg.category === 'vps' ? formatIDR(minVpsHourlyRate) : formatIDR(pkg.hourly_rate_idr)}
+                </span>
+                <span class="text-xs font-bold text-neutral-secondary">/jam</span>
+              </div>
+
+              <p class="mt-1.5 text-xs font-bold text-emerald-700">
+                {pkg.category === 'vps'
+                  ? 'Pay-As-You-Go • 4 Pilihan Ukuran VM'
+                  : `Pay-As-You-Go • Maks. ${formatIDR(pkg.monthly_cap_idr)}/bulan`}
+              </p>
+
+              <p class="mt-2.5 text-sm text-neutral-secondary leading-relaxed">
+                {cleanPackageTagline(pkg.tagline)}
+              </p>
+
+              <ul class="mt-auto pt-5 border-t border-neutral-border space-y-3 text-sm text-neutral-body">
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
+                  <span>
+                    {pkg.category === 'vps'
+                      ? '1–6 Core CPU • 1–8 GB RAM • 20–160 GB NVMe'
+                      : `${pkg.cores} Core CPU • ${(pkg.ram_mb / 1024).toFixed(0)} GB RAM • ${pkg.storage_gb} GB SSD`}
+                  </span>
+                </li>
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
+                  <span>
+                    {pkg.category === 'vps'
+                      ? 'Akses root penuh (SSH Key & Cloud-Init)'
+                      : `Hingga ${pkg.max_databases} DB PostgreSQL & MySQL`}
+                  </span>
+                </li>
+                <li class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
+                  <span>
+                    {pkg.category === 'vps'
+                      ? 'Bayar fleksibel setelah VM aktif'
+                      : 'Akses terminal sesuai otorisasi user'}
+                  </span>
+                </li>
+              </ul>
+
+              {#if pkg.category === 'vps'}
+                <a
+                  href="#vps-plans"
+                  class="mt-6 w-full py-3 rounded-full font-bold text-sm text-center transition-colors cursor-pointer bg-[#0A0A12] hover:bg-brand-red text-white"
+                >
+                  Lihat Pilihan Cloud VPS
+                </a>
+              {:else}
+                <button
+                  type="button"
+                  onclick={() => goPortal('projects')}
+                  class="mt-6 w-full py-3 rounded-full font-bold text-sm transition-colors cursor-pointer {pkg.popular
+                    ? 'bg-brand-red hover:bg-brand-red-hover text-white shadow-md shadow-brand-red/20'
+                    : 'bg-[#0A0A12] hover:bg-brand-red text-white'}"
+                >
+                  Pilih {pkg.name}
+                </button>
+              {/if}
             </div>
           {/each}
         </div>
 
-        <!-- Paket Cloud VPS (Proxmox KVM) -->
-        <div class="vps-subsection mt-16 pt-12">
+        <!-- Paket Cloud VPS (KVM) -->
+        <div id="vps-plans" class="vps-subsection mt-16 pt-12 scroll-mt-24">
           <div class="text-center max-w-2xl mx-auto">
             <h2 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
-              Butuh Server Dedicated? Pilih Paket Cloud VPS
+              Butuh Resource Lebih Besar? Pilih Paket Cloud VPS
             </h2>
             <p class="mt-2.5 text-sm sm:text-base text-neutral-secondary">
-              VM KVM Proxmox dengan Debian 13 &amp; Ubuntu 24.04 cloud-init, akses root SSH key, dan provisioning otomatis lewat Redis Streams.
+              VM KVM siap pakai dengan pilihan Debian 13 &amp; Ubuntu 24.04, akses root SSH key, dan aktivasi otomatis dalam hitungan menit.
             </p>
+            <div class="mt-4 inline-flex flex-wrap items-center justify-center gap-2.5 text-xs font-semibold text-neutral-dark">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-border shadow-subtle">
+                <FrameworkBadge stack="debian" size={14} /> Debian 13
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-border shadow-subtle">
+                <FrameworkBadge stack="ubuntu" size={14} /> Ubuntu 24.04 LTS
+              </span>
+            </div>
           </div>
 
-          <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {#each sspanelStore.vpsPlans as vps (vps.id)}
+          <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+            {#each sortedVpsPlans as vps (vps.id)}
               <div
-                class="rounded-3xl bg-white p-6 flex flex-col justify-between relative {vps.popular
+                class="h-full rounded-3xl bg-white p-6 flex flex-col {vps.popular
                   ? 'border-2 border-brand-red shadow-card'
                   : 'border border-neutral-border shadow-subtle'}"
               >
-                {#if vps.popular}
-                  <span class="absolute -top-3 right-5 px-3 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider">
-                    Terlaris
-                  </span>
-                {/if}
-                <div>
-                  <h3 class="text-base font-extrabold text-neutral-dark">{vps.name}</h3>
-                  <div class="mt-3 flex items-baseline gap-1">
-                    <span class="text-2xl font-extrabold text-neutral-dark font-mono tabular-nums">
-                      {vps.hourly_rate_idr ? formatIDR(vps.hourly_rate_idr) : formatIDR(vps.price_idr)}
+                <div class="flex items-start justify-between gap-2 min-h-[2rem]">
+                  <h3 class="text-base font-extrabold text-neutral-dark leading-snug">{vps.name}</h3>
+                  {#if vps.popular}
+                    <span class="px-2.5 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider flex-shrink-0">
+                      Terlaris
                     </span>
-                    <span class="text-xs text-neutral-secondary">{vps.hourly_rate_idr ? '/jam' : '/bln'}</span>
-                  </div>
-                  {#if vps.hourly_rate_idr}
-                    <div class="mt-1 text-[11px] font-mono font-bold text-emerald-700">
-                      Maks. {formatIDR(vps.monthly_cap_idr || vps.price_idr)}/bln
-                    </div>
                   {/if}
-                  <p class="mt-2.5 text-xs text-neutral-secondary leading-relaxed">{vps.description}</p>
-                  <ul class="mt-5 pt-4 border-t border-neutral-border space-y-2 text-xs font-mono text-neutral-dark">
-                    <li class="flex justify-between">
-                      <span class="text-neutral-secondary">vCPU</span>
-                      <span class="font-bold">{vps.cores} Core</span>
-                    </li>
-                    <li class="flex justify-between">
-                      <span class="text-neutral-secondary">RAM</span>
-                      <span class="font-bold">{(vps.memory_mb / 1024).toFixed(0)} GB</span>
-                    </li>
-                    <li class="flex justify-between">
-                      <span class="text-neutral-secondary">NVMe SSD</span>
-                      <span class="font-bold">{vps.disk_gb} GB</span>
-                    </li>
-                    <li class="flex justify-between">
-                      <span class="text-neutral-secondary">Bandwidth</span>
-                      <span class="font-bold">{vps.bandwidth_tb} TB</span>
-                    </li>
-                  </ul>
                 </div>
+                <div class="mt-3 flex items-baseline gap-1">
+                  <span class="text-2xl font-extrabold text-neutral-dark tracking-tight tabular-nums">
+                    {vps.hourly_rate_idr ? formatIDR(vps.hourly_rate_idr) : formatIDR(vps.price_idr)}
+                  </span>
+                  <span class="text-xs font-semibold text-neutral-secondary">{vps.hourly_rate_idr ? '/jam' : '/bln'}</span>
+                </div>
+                {#if vps.hourly_rate_idr}
+                  <div class="mt-1 text-[11px] font-bold text-emerald-700">
+                    Maks. {formatIDR(vps.monthly_cap_idr || vps.price_idr)}/bln
+                  </div>
+                {/if}
+                <p class="mt-2.5 text-xs text-neutral-secondary leading-relaxed">{cleanVpsDescription(vps.description)}</p>
+                <ul class="mt-auto pt-4 border-t border-neutral-border space-y-2 text-xs font-mono text-neutral-dark">
+                  <li class="flex justify-between">
+                    <span class="text-neutral-secondary">vCPU</span>
+                    <span class="font-bold">{vps.cores} Core</span>
+                  </li>
+                  <li class="flex justify-between">
+                    <span class="text-neutral-secondary">RAM</span>
+                    <span class="font-bold">{(vps.memory_mb / 1024).toFixed(0)} GB</span>
+                  </li>
+                  <li class="flex justify-between">
+                    <span class="text-neutral-secondary">NVMe SSD</span>
+                    <span class="font-bold">{vps.disk_gb} GB</span>
+                  </li>
+                  <li class="flex justify-between">
+                    <span class="text-neutral-secondary">Bandwidth</span>
+                    <span class="font-bold">{vps.bandwidth_tb} TB</span>
+                  </li>
+                </ul>
 
                 <button
                   type="button"
@@ -664,7 +845,7 @@
           {#each faqs as item, idx (item.q)}
               <div
               class="faq-item rounded-2xl border transition-colors {openFaq === idx
-                ? 'border-[#EC4899] bg-white shadow-subtle'
+                ? 'border-brand-red bg-white shadow-subtle'
                 : 'border-neutral-border bg-white/75 hover:bg-white'}"
             >
               <button
@@ -697,44 +878,127 @@
     </section>
 
     <!-- BOTTOM CTA -->
-    <div class="bg-neutral-subtle pt-10">
-      <section class="section-cta py-12 px-6 lg:px-10">
-        <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
-          <div class="max-w-xl text-center lg:text-left">
-            <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-              Siap Publish Website Pertamamu Hari Ini?
-            </h2>
-            <p class="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
-              Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
-            </p>
-          </div>
-          <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-            <button
-              type="button"
-              onclick={() => goPortal('projects')}
-              class="px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm shadow-glow transition-colors cursor-pointer"
-            >
-              {sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}
-            </button>
-          </div>
+    <section class="section-cta py-12 px-6 lg:px-10">
+      <div class="max-w-6xl mx-auto py-8 sm:py-12 flex flex-col lg:flex-row items-center justify-between gap-8 text-white">
+        <div class="max-w-xl text-center lg:text-left">
+          <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+            Siap Publish Website Pertamamu Hari Ini?
+          </h2>
+          <p class="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
+            Masuk dengan GitHub atau email, import repository pertamamu, dan lihat hasil build live dalam hitungan detik.
+          </p>
         </div>
-      </section>
-    </div>
+        <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <button
+            type="button"
+            onclick={() => goPortal('projects')}
+            class="px-8 py-4 rounded-full bg-brand-red hover:bg-brand-red-hover text-white font-bold text-sm shadow-glow transition-colors cursor-pointer"
+          >
+            {sspanelStore.user ? 'Buka Dashboard' : 'Masuk & Deploy Sekarang'}
+          </button>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer class="section-footer border-t border-neutral-border bg-neutral-subtle py-10">
-    <div class="max-w-6xl mx-auto px-6 lg:px-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-secondary">
-      <div class="flex items-center gap-2 font-bold text-neutral-dark">
-        <span>SSPanel.</span>
-        <span class="font-normal text-neutral-secondary">© 2026 SSPanel Cloud Hosting</span>
+  <footer class="section-footer border-t border-neutral-border bg-neutral-subtle py-12">
+    <div class="max-w-6xl mx-auto px-6 lg:px-10">
+      <div class="grid grid-cols-2 md:grid-cols-12 gap-8 pb-10 border-b border-neutral-border">
+        <div class="col-span-2 md:col-span-4 space-y-3">
+          <BrandLogo size="sm" />
+          <p class="text-xs text-neutral-secondary leading-relaxed max-w-xs">
+            Platform shared hosting &amp; Cloud VPS KVM dengan auto-deploy Git dan penagihan transparan berbasis pemakaian.
+          </p>
+        </div>
+
+        <div class="col-span-1 md:col-span-2 space-y-2.5 text-xs">
+          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Navigasi</div>
+          <ul class="space-y-2 text-neutral-secondary">
+            <li><a href="#cara-kerja" class="hover:text-brand-red">Cara Kerja</a></li>
+            <li><a href="#fitur" class="hover:text-brand-red">Keunggulan</a></li>
+            <li><a href="#harga" class="hover:text-brand-red">Harga</a></li>
+            <li><a href="#faq" class="hover:text-brand-red">FAQ</a></li>
+          </ul>
+        </div>
+
+        <div class="col-span-1 md:col-span-3 space-y-2.5 text-xs">
+          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Produk</div>
+          <ul class="space-y-2 text-neutral-secondary">
+            <li><a href="#harga" class="hover:text-brand-red">Shared Hosting</a></li>
+            <li><a href="#vps-plans" class="hover:text-brand-red">Cloud VPS KVM</a></li>
+            <li><a href="#fitur" class="hover:text-brand-red">Auto-Deploy Git</a></li>
+            <li><button type="button" onclick={() => goPortal('projects')} class="hover:text-brand-red cursor-pointer text-left">Managed Database</button></li>
+          </ul>
+        </div>
+
+        <div class="col-span-2 md:col-span-3 space-y-2.5 text-xs">
+          <div class="font-bold text-neutral-dark uppercase tracking-wider text-[11px]">Dukungan &amp; Legal</div>
+          <ul class="space-y-2 text-neutral-secondary">
+            <li><button type="button" onclick={() => (activeInfoModal = 'docs')} class="hover:text-brand-red cursor-pointer text-left">Dokumentasi</button></li>
+            <li><button type="button" onclick={() => (activeInfoModal = 'sla')} class="hover:text-brand-red cursor-pointer text-left">Status Layanan &amp; SLA 99.9%</button></li>
+            <li><button type="button" onclick={() => (activeInfoModal = 'terms')} class="hover:text-brand-red cursor-pointer text-left">Syarat &amp; Ketentuan</button></li>
+            <li><button type="button" onclick={() => (activeInfoModal = 'privacy')} class="hover:text-brand-red cursor-pointer text-left">Kebijakan Privasi</button></li>
+            <li><button type="button" onclick={() => (activeInfoModal = 'support')} class="hover:text-brand-red cursor-pointer text-left">Hubungi Support</button></li>
+          </ul>
+        </div>
       </div>
-      <div class="flex items-center gap-6">
-        <a href="#cara-kerja" class="hover:text-brand-red">Cara Kerja</a>
-        <a href="#harga" class="hover:text-brand-red">Harga</a>
-        <a href="#faq" class="hover:text-brand-red">FAQ</a>
+
+      <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-secondary">
+        <span>© 2026 SSPanel Cloud Hosting. Seluruh hak cipta dilindungi.</span>
+        <span class="font-mono text-[11px] text-neutral-secondary">SLA Target 99.9% · SSL Otomatis</span>
       </div>
     </div>
   </footer>
+
+  {#if activeInfoModal}
+    {@const info = infoModalContent[activeInfoModal]}
+    <div class="fixed inset-0 z-[70] flex items-center justify-center p-4">
+      <button
+        type="button"
+        class="fixed inset-0 bg-neutral-dark/60 backdrop-blur-sm"
+        onclick={() => (activeInfoModal = null)}
+        aria-label="Tutup dialog informasi"
+      ></button>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="info-modal-title"
+        class="relative z-10 w-full max-w-lg rounded-3xl bg-white border border-neutral-border shadow-2xl p-6 sm:p-7 space-y-4 panel-enter"
+      >
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h3 id="info-modal-title" class="text-lg font-extrabold text-neutral-dark">{info.title}</h3>
+            <p class="mt-1 text-xs text-neutral-secondary">{info.subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onclick={() => (activeInfoModal = null)}
+            aria-label="Tutup"
+            class="p-1.5 rounded-full text-neutral-secondary hover:bg-neutral-subtle hover:text-neutral-dark cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <ul class="space-y-2.5 text-sm text-neutral-body leading-relaxed border-t border-neutral-border pt-4">
+          {#each info.points as point (point)}
+            <li class="flex items-start gap-2.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-brand-red mt-2 flex-shrink-0" aria-hidden="true"></span>
+              <span>{point}</span>
+            </li>
+          {/each}
+        </ul>
+        <div class="pt-2 flex justify-end">
+          <button
+            type="button"
+            onclick={() => (activeInfoModal = null)}
+            class="px-5 py-2 rounded-full bg-[#0A0A12] hover:bg-brand-red text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -772,10 +1036,12 @@
 
   .hero-icon-stage {
     position: relative;
-    width: min(100%, 28.75rem);
+    width: min(100%, 34rem);
     height: 6.5rem;
     overflow: hidden;
     user-select: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
   }
 
   .hero-carousel-icon {
@@ -864,20 +1130,7 @@
   .section-cta {
     position: relative;
     overflow: hidden;
-    border-radius: 4rem 4rem 0 0;
     background-color: #0a0a12;
-  }
-
-  .section-cta::before {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: min(30%, 16rem);
-    height: 0.25rem;
-    border-radius: 0 0 9999px 9999px;
-    background-color: #22d3ee;
-    content: '';
-    transform: translateX(-50%);
   }
 
   .workflow-card {
@@ -924,19 +1177,11 @@
     .feature-card:nth-child(3) {
       grid-column: span 5 / span 5;
     }
-
-    .workflow-card:nth-child(2) {
-      transform: translateY(1.25rem);
-    }
   }
 
   @media (max-width: 640px) {
     .feature-card {
       grid-column: span 1 / span 1;
-    }
-
-    .section-cta {
-      border-radius: 2.25rem 2.25rem 0 0;
     }
   }
 

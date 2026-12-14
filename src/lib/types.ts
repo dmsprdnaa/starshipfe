@@ -469,18 +469,14 @@ export function isVPSTransitioning(status: VPSStatus | string): boolean {
 }
 
 export function formatIDR(amount: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(amount);
+  return `Rp ${Math.round(amount).toLocaleString('id-ID')}`;
 }
 
 export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
   {
     id: 'pemula',
     name: 'Pemula / Pelajar / UMKM',
-    tagline: 'Pay-As-You-Go Rp 28/jam • Maks. Rp 20.000/bulan. Cocok untuk project belajar, landing page, dan UMKM.',
+    tagline: 'Cocok untuk project belajar, portofolio, landing page, dan website UMKM.',
     category: 'hosting',
     price_idr: 20000,
     hourly_rate_idr: 28,
@@ -495,7 +491,7 @@ export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
   {
     id: 'menengah',
     name: 'Menengah',
-    tagline: 'Pay-As-You-Go Rp 63/jam • Maks. Rp 45.000/bulan untuk aplikasi fullstack & microservice hingga 10 DB.',
+    tagline: 'Ideal untuk aplikasi fullstack, toko online, dan backend dengan kuota hingga 10 database.',
     category: 'hosting',
     price_idr: 45000,
     hourly_rate_idr: 63,
@@ -511,18 +507,18 @@ export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
   {
     id: 'vps',
     name: 'Cloud VPS',
-    tagline: 'Server KVM Proxmox terisolasi dengan akses root & konfigurasi cloud-init.',
+    tagline: 'Virtual machine terisolasi dengan akses root SSH penuh dan pilihan OS fleksibel.',
     category: 'vps',
-    price_idr: 120000,
-    hourly_rate_idr: 167,
-    monthly_cap_idr: 120000,
+    price_idr: 55000,
+    hourly_rate_idr: 77,
+    monthly_cap_idr: 55000,
     billing_cycle_hours: 720,
     ram_mb: 4096,
     cores: 4,
     storage_gb: 40,
     max_databases: 0,
     terminal_access: true,
-    billing_note: 'Pay-As-You-Go Rp 167/jam • Maks. Rp 120.000/bln (bayar setelah tambah VM/VPS)'
+    billing_note: 'Bayar fleksibel setelah VM aktif'
   }
 ];
 
@@ -530,7 +526,7 @@ export const DEFAULT_VPS_PLANS: VPSPlan[] = [
   {
     id: 'vps_nano',
     name: 'VPS Nano',
-    description: 'Ringan untuk bot, staging API, tunnel, dan database dev.',
+    description: 'Ringan untuk bot, staging API, tunnel, dan database pengembangan.',
     cores: 1,
     memory_mb: 1024,
     disk_gb: 20,
@@ -540,9 +536,21 @@ export const DEFAULT_VPS_PLANS: VPSPlan[] = [
     monthly_cap_idr: 55000
   },
   {
+    id: 'vps_starter',
+    name: 'VPS Starter',
+    description: 'Ideal untuk production backend Node/Go, PostgreSQL, atau Redis.',
+    cores: 2,
+    memory_mb: 2048,
+    disk_gb: 40,
+    bandwidth_tb: 2,
+    price_idr: 99000,
+    hourly_rate_idr: 138,
+    monthly_cap_idr: 99000
+  },
+  {
     id: 'vps_120',
-    name: 'VPS Standard (4C / 4GB)',
-    description: 'Pay-As-You-Go Rp 167/jam (maks. Rp 120rb/bln), akses root SSH penuh — bayar setelah tambah VM.',
+    name: 'VPS Standard',
+    description: 'Performa seimbang untuk aplikasi produksi dan layanan multi-container.',
     cores: 4,
     memory_mb: 4096,
     disk_gb: 40,
@@ -553,21 +561,9 @@ export const DEFAULT_VPS_PLANS: VPSPlan[] = [
     popular: true
   },
   {
-    id: 'vps_starter',
-    name: 'VPS Starter',
-    description: 'Ideal untuk production backend Node/Go + PostgreSQL atau Redis.',
-    cores: 2,
-    memory_mb: 2048,
-    disk_gb: 40,
-    bandwidth_tb: 2,
-    price_idr: 99000,
-    hourly_rate_idr: 138,
-    monthly_cap_idr: 99000
-  },
-  {
     id: 'vps_pro',
     name: 'VPS Pro',
-    description: 'High-memory KVM node untuk workload produksi dengan trafik tinggi.',
+    description: 'Node memori besar untuk workload produksi dengan trafik tinggi.',
     cores: 6,
     memory_mb: 8192,
     disk_gb: 160,
