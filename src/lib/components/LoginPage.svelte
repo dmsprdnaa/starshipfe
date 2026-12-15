@@ -12,7 +12,6 @@
   let googleEmail = $state('developer@gmail.com');
   let googleName = $state('Developer StarShip');
   let showGoogleOptions = $state(false);
-  let apiInput = $state(starshipStore.apiBaseUrl);
   let formError = $state('');
   let isSubmitting = $state(false);
 
@@ -121,17 +120,6 @@
     }
   }
 
-  async function handleCheckEndpoint() {
-    formError = '';
-    const ok = await starshipStore.setApiBaseUrl(apiInput);
-    apiInput = starshipStore.apiBaseUrl;
-    if (ok) {
-      starshipStore.notify(`Terhubung ke ${starshipStore.healthInfo?.service ?? 'Control Plane'}.`, 'success');
-    } else {
-      starshipStore.notify(starshipStore.healthError || 'Control Plane offline.', 'error');
-    }
-  }
-
   async function handleSubmit(e: SubmitEvent, targetMode: 'signin' | 'signup' = mode) {
     e.preventDefault();
     formError = '';
@@ -167,56 +155,6 @@
 
 {#snippet authPanel(panelMode: 'signin' | 'signup')}
   <div class="w-full max-w-md space-y-6 panel-enter">
-    <!-- Control Plane Local Connection Bar -->
-    <div class="p-4 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-bold text-neutral-dark">Control Plane Endpoint</span>
-        <span
-          class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border font-mono {starshipStore.healthState === 'online'
-            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-            : starshipStore.healthState === 'checking'
-              ? 'bg-amber-50 text-amber-800 border-amber-200'
-              : 'bg-brand-red-subtle text-red-800 border-red-200'}"
-        >
-          <span
-            class="w-1.5 h-1.5 rounded-full {starshipStore.healthState === 'online'
-              ? 'bg-emerald-500'
-              : starshipStore.healthState === 'checking'
-                ? 'bg-amber-500 animate-pulse'
-                : 'bg-brand-red'}"
-            aria-hidden="true"
-          ></span>
-          {starshipStore.healthState === 'online'
-            ? 'ONLINE (/healthz)'
-            : starshipStore.healthState === 'checking'
-              ? 'MENGECEK...'
-              : 'OFFLINE'}
-        </span>
-      </div>
-      <div class="flex gap-2">
-        <label for={`${panelMode}-cp-endpoint-url`} class="sr-only">URL Control Plane</label>
-        <input
-          id={`${panelMode}-cp-endpoint-url`}
-          type="url"
-          bind:value={apiInput}
-          placeholder="http://localhost:9090"
-          class="flex-1 px-3 py-2 rounded-xl bg-white border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:ring-2 focus:ring-brand-red/15"
-        />
-        <button
-          type="button"
-          onclick={handleCheckEndpoint}
-          class="px-3.5 py-2 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold transition-colors cursor-pointer"
-        >
-          Cek
-        </button>
-      </div>
-      {#if starshipStore.healthState === 'offline'}
-        <p class="text-[11px] text-red-700 leading-snug">
-          Pastikan backend Go <code>control-plan</code> sudah berjalan (<code>go run ./cmd/api</code> pada port 9090).
-        </p>
-      {/if}
-    </div>
-
     <div>
       <h2 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
         {panelMode === 'signin' ? 'Masuk ke StarShip' : 'Buat Akun StarShip'}
