@@ -1,6 +1,5 @@
 <script lang="ts">
   import { starshipStore } from '../store.svelte';
-  import BrandLogo from './BrandLogo.svelte';
 
   let { onNavigate }: { onNavigate: (page: 'landing' | 'login' | 'dashboard') => void } = $props();
 
@@ -440,9 +439,15 @@
       <button
         type="button"
         onclick={() => onNavigate('landing')}
-        class="flex items-center group cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        aria-label="Kembali ke Beranda StarShip"
+        class="h-10 flex items-center overflow-hidden group cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
       >
-        <BrandLogo size="md" inverted={true} />
+        <img
+          src="/icon/logonavbar.png"
+          alt="StarShip"
+          class="h-14 sm:h-[68px] w-auto max-w-none -mx-6 sm:-mx-7 object-contain brightness-0 invert select-none transition-transform duration-200 group-hover:scale-[1.03]"
+          draggable="false"
+        />
       </button>
 
       <button
@@ -456,15 +461,29 @@
     </div>
 
     <div class="relative z-10 my-10 lg:my-0 space-y-6 max-w-md">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold tracking-wide text-slate-200">
+        <span class="inline-flex items-center gap-1" aria-hidden="true">
+          <span class="w-2 h-2 rounded-full bg-[#7C3AED]"></span>
+          <span class="w-2 h-2 rounded-full bg-[#EC4899]"></span>
+          <span class="w-2 h-2 rounded-full bg-[#22D3EE]"></span>
+        </span>
+        <span>StarShip Control Plane</span>
+      </div>
       <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-        Kelola aplikasi dan deployment langsung lewat StarShip Control Plane.
+        Kelola aplikasi dan deployment langsung lewat <span class="text-[#EC4899]">StarShip Control Plane</span>.
       </h1>
       <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
         Masuk ke API lokal Go 1.27.5 Control Plane untuk menguji registrasi JWT, import repo GitHub, manajemen Project &amp; Env Vars, serta pemicu deployment.
       </p>
 
-      <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 font-mono text-xs text-slate-300 space-y-1.5">
-        <div class="text-slate-400">Live API Integration Mode</div>
+      <div class="rounded-2xl bg-slate-900/90 border border-[#EC4899]/30 p-4 font-mono text-xs text-slate-300 space-y-1.5">
+        <div class="flex items-center justify-between text-slate-400">
+          <span>Live API Integration Mode</span>
+          <span class="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#EC4899] uppercase tracking-wider">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#EC4899] animate-pulse" aria-hidden="true"></span>
+            Live
+          </span>
+        </div>
         <div><span class="text-emerald-400">✓</span> Auth JWT, GitHub &amp; Google OAuth (<code>/api/v1/auth/*</code>)</div>
         <div><span class="text-emerald-400">✓</span> GitHub Repo + Upload Project, Env, Domain, Terminal</div>
         <div><span class="text-emerald-400">✓</span> Managed Postgres &amp; MySQL, Wallet Top Up &amp; Cloud VPS</div>

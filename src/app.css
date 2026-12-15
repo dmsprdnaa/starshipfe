@@ -1,3 +1,12 @@
+/* Official StarShip Color Palette — Neon (Folder Paper 19)
+   RULE: Selalu gunakan warna SOLID (hindari color gradient pada teks, tombol, maupun background). */
+:root {
+  --neon-dark: #0A0A12;   /* 0%   — Primary dark ink & surfaces */
+  --neon-violet: #7C3AED; /* 33%  — Primary brand violet */
+  --neon-pink: #EC4899;   /* 67%  — Neon pink highlight */
+  --neon-cyan: #22D3EE;   /* 100% — Neon cyan live accent */
+}
+
 @layer base {
   html,
   body {

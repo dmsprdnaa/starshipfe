@@ -1,13 +1,17 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { slide } from 'svelte/transition';
   import { starshipStore } from '../store.svelte';
   import {
     formatIDR,
     FRAMEWORK_META,
     getFrameworkMeta,
     getUserInitials,
+    isDatabaseTransitioning,
     isDeploymentFailed,
     isDeploymentLiveReady,
+    isTerminalStatus,
+    isVPSTransitioning,
     type Deployment,
     type Framework,
     type PlanType,
@@ -44,12 +48,131 @@
   const frameworkKeys = Object.keys(FRAMEWORK_META) as Framework[];
   const planKeys: PlanType[] = ['pemula', 'menengah', 'hobby', 'pro', 'team'];
 
+  type SidebarFolderId = 'app' | 'billing' | 'system';
+  interface SidebarItem {
+    id: NavTab;
+    label: string;
+    icon: string;
+    badge?: number | string;
+    livePulse?: 'amber' | 'cyan';
+  }
+  interface SidebarFolder {
+    id: SidebarFolderId;
+    label: string;
+    icon: string;
+    items: SidebarItem[];
+  }
+
+  function formatCompactIDR(amount: number): string {
+    const abs = Math.abs(amount);
+    if (abs >= 1_000_000) {
+      const jt = amount / 1_000_000;
+      return `Rp ${Number.isInteger(jt) ? jt : jt.toFixed(1)}jt`;
+    }
+    if (abs >= 1_000) {
+      return `Rp ${Math.round(amount / 1_000)}rb`;
+    }
+    return `Rp ${Math.round(amount)}`;
+  }
+
+  let hasLiveDeployment = $derived(
+    starshipStore.allDeployments.some((dep) => !isTerminalStatus(dep.status))
+  );
+  let hasLiveDatabase = $derived(
+    starshipStore.databases.some((db) => isDatabaseTransitioning(db.status))
+  );
+  let hasLiveVPS = $derived(
+    starshipStore.vpsInstances.some((vps) => isVPSTransitioning(vps.status))
+  );
+
+  const sidebarFolders = $derived<SidebarFolder[]>([
+    {
+      id: 'app',
+      label: 'Aplikasi & Server',
+      icon: 'layers',
+      items: [
+        { id: 'projects', label: 'Projects', icon: 'folder_copy', badge: starshipStore.projects.length },
+        {
+          id: 'deployments',
+          label: 'Deployments',
+          icon: 'rocket_launch',
+          badge: starshipStore.allDeployments.length,
+          livePulse: hasLiveDeployment ? 'amber' : undefined
+        },
+        {
+          id: 'databases',
+          label: 'Databases',
+          icon: 'database',
+          badge: starshipStore.databases.length,
+          livePulse: hasLiveDatabase ? 'cyan' : undefined
+        },
+        {
+          id: 'vps',
+          label: 'Cloud VPS',
+          icon: 'dns',
+          badge: starshipStore.vpsInstances.length,
+          livePulse: hasLiveVPS ? 'cyan' : undefined
+        }
+      ]
+    },
+    {
+      id: 'billing',
+      label: 'Akun & Billing',
+      icon: 'account_circle',
+      items: [
+        {
+          id: 'billing',
+          label: 'Saldo & Paket',
+          icon: 'account_balance_wallet',
+          badge: formatCompactIDR(starshipStore.walletBalance)
+        },
+        { id: 'profile', label: 'Profil & SSH', icon: 'person' }
+      ]
+    },
+    {
+      id: 'system',
+      label: 'Sistem & API',
+      icon: 'terminal',
+      items: [
+        { id: 'nodes', label: 'Worker Nodes', icon: 'hub', badge: starshipStore.nodes.filter((n) => n.is_ready).length },
+        { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
+      ]
+    }
+  ]);
+
+  function getFolderIdForTab(tab: NavTab): SidebarFolderId | null {
+    if (tab === 'projects' || tab === 'deployments' || tab === 'databases' || tab === 'vps') {
+      return 'app';
+    }
+    if (tab === 'billing' || tab === 'profile') {
+      return 'billing';
+    }
+    if (tab === 'nodes' || tab === 'docs') {
+      return 'system';
+    }
+    return null;
+  }
+
+  let openFolders = $state<Record<SidebarFolderId, boolean>>({
+    app: true,
+    billing: true,
+    system: true
+  });
+
+  function toggleSidebarFolder(folderId: SidebarFolderId) {
+    openFolders[folderId] = !openFolders[folderId];
+  }
+
   let activeTab = $state<NavTab>(untrack(() => initialTab));
   let syncedInitialTab = $state<NavTab>(untrack(() => initialTab));
   $effect(() => {
     if (initialTab !== syncedInitialTab) {
       syncedInitialTab = initialTab;
       activeTab = initialTab;
+      const folderId = getFolderIdForTab(initialTab);
+      if (folderId) {
+        openFolders[folderId] = true;
+      }
     }
   });
   let isCreatingProject = $state(false);
@@ -68,6 +191,25 @@
   let sidebarCollapsed = $state(false);
   let isMobileSidebarOpen = $state(false);
   let isUserMenuOpen = $state(false);
+  let avatarLoadError = $state(false);
+  let userAvatarUrl = $derived(
+    !avatarLoadError && starshipStore.user?.avatar_url?.trim() ? starshipStore.user.avatar_url.trim() : ''
+  );
+
+  $effect(() => {
+    void starshipStore.user?.avatar_url;
+    avatarLoadError = false;
+  });
+  let collapsedTooltip = $state<{
+    label: string;
+    badge?: string | number;
+    top: number;
+    left: number;
+  } | null>(null);
+  let isQuickSearchOpen = $state(false);
+  let quickSearchQuery = $state('');
+  let quickSearchIndex = $state(0);
+  let quickSearchInputEl = $state<HTMLInputElement | null>(null);
   let navContainerEl = $state<HTMLElement | null>(null);
   let indicatorTop = $state(0);
   let indicatorHeight = $state(0);
@@ -106,9 +248,20 @@
     };
   });
 
+  function getIndicatorTargetEl(): HTMLButtonElement | null {
+    if (!navContainerEl) return null;
+    if (!sidebarCollapsed) {
+      const folderId = getFolderIdForTab(activeTab);
+      if (folderId && !openFolders[folderId]) {
+        return navContainerEl.querySelector<HTMLButtonElement>(`[data-folder-id="${folderId}"]`);
+      }
+    }
+    return navContainerEl.querySelector<HTMLButtonElement>(`[data-nav-id="${activeTab}"]`);
+  }
+
   function syncNavIndicator() {
     if (!navContainerEl) return;
-    const activeBtn = navContainerEl.querySelector<HTMLButtonElement>(`[data-nav-id="${activeTab}"]`);
+    const activeBtn = getIndicatorTargetEl();
     if (!activeBtn) return;
     const navRect = navContainerEl.getBoundingClientRect();
     const btnRect = activeBtn.getBoundingClientRect();
@@ -124,6 +277,9 @@
     void activeTab;
     void sidebarCollapsed;
     void isMobileSidebarOpen;
+    void openFolders.app;
+    void openFolders.billing;
+    void openFolders.system;
     if (!navContainerEl) return;
 
     syncNavIndicator();
@@ -133,7 +289,7 @@
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => syncNavIndicator());
       ro.observe(navContainerEl);
-      const activeBtn = navContainerEl.querySelector<HTMLButtonElement>(`[data-nav-id="${activeTab}"]`);
+      const activeBtn = getIndicatorTargetEl();
       if (activeBtn) ro.observe(activeBtn);
     }
 
@@ -174,8 +330,167 @@
     minutesLimit ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0
   );
 
+  function toggleSidebarCollapsed() {
+    collapsedTooltip = null;
+    sidebarCollapsed = !sidebarCollapsed;
+  }
+
+  function showCollapsedTooltip(
+    e: MouseEvent | FocusEvent,
+    label: string,
+    badge?: string | number
+  ) {
+    if (!sidebarCollapsed) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    collapsedTooltip = {
+      label,
+      badge,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 10
+    };
+  }
+
+  function hideCollapsedTooltip() {
+    collapsedTooltip = null;
+  }
+
+  interface QuickSearchEntry {
+    id: string;
+    group: string;
+    label: string;
+    meta?: string;
+    icon: string;
+    badge?: string | number;
+    action: () => void;
+  }
+
+  let quickSearchItems = $derived<QuickSearchEntry[]>([
+    {
+      id: 'action-new-project',
+      group: 'Aksi Cepat',
+      label: 'Deploy Project Baru',
+      meta: 'Buat dan hubungkan repository Git baru',
+      icon: 'add_circle',
+      action: openNewProject
+    },
+    {
+      id: 'action-topup',
+      group: 'Aksi Cepat',
+      label: 'Top Up Saldo / Ubah Paket',
+      meta: `Paket ${currentPlan.toUpperCase()} • ${formatIDR(starshipStore.walletBalance)}`,
+      icon: 'account_balance_wallet',
+      action: () => switchTab('billing')
+    },
+    {
+      id: 'nav-overview',
+      group: 'Menu Navigasi',
+      label: 'Dashboard',
+      meta: 'Ringkasan workspace & aktivitas',
+      icon: 'space_dashboard',
+      action: () => switchTab('overview')
+    },
+    ...sidebarFolders.flatMap((folder) =>
+      folder.items.map((item) => ({
+        id: `nav-${item.id}`,
+        group: 'Menu Navigasi',
+        label: item.label,
+        meta: folder.label,
+        icon: item.icon,
+        badge: item.badge,
+        action: () => switchTab(item.id)
+      }))
+    ),
+    ...starshipStore.projects.map((p) => ({
+      id: `project-${p.id}`,
+      group: 'Projects',
+      label: p.name,
+      meta: `${getFrameworkMeta(p.framework).label} • ${p.branch}`,
+      icon: 'folder_copy',
+      action: () => openProject(p.id)
+    })),
+    ...starshipStore.databases.map((db) => ({
+      id: `db-${db.id}`,
+      group: 'Databases',
+      label: db.name,
+      meta: `${db.engine.toUpperCase()} ${db.version} • ${db.status}`,
+      icon: 'database',
+      action: () => switchTab('databases')
+    })),
+    ...starshipStore.vpsInstances.map((vps) => ({
+      id: `vps-${vps.id}`,
+      group: 'Cloud VPS',
+      label: vps.name || vps.id,
+      meta: `${vps.template || vps.plan_id} • ${vps.status}`,
+      icon: 'dns',
+      action: () => switchTab('vps')
+    }))
+  ]);
+
+  let filteredQuickSearch = $derived.by(() => {
+    const q = quickSearchQuery.trim().toLowerCase();
+    if (!q) return quickSearchItems;
+    return quickSearchItems.filter(
+      (entry) =>
+        entry.label.toLowerCase().includes(q) ||
+        entry.group.toLowerCase().includes(q) ||
+        (entry.meta?.toLowerCase().includes(q) ?? false)
+    );
+  });
+
+  let activeBreadcrumb = $derived.by(() => {
+    if (activeTab === 'overview') {
+      return { folder: null as string | null, page: 'Dashboard', sub: null as string | null };
+    }
+    for (const folder of sidebarFolders) {
+      const found = folder.items.find((item) => item.id === activeTab);
+      if (found) {
+        const sub =
+          activeTab === 'projects'
+            ? isCreatingProject
+              ? 'Deploy Project Baru'
+              : selectedProject?.name ?? null
+            : null;
+        return { folder: folder.label, page: found.label, sub };
+      }
+    }
+    return { folder: null as string | null, page: 'Dashboard', sub: null as string | null };
+  });
+
+  $effect(() => {
+    const len = filteredQuickSearch.length;
+    if (len === 0) {
+      quickSearchIndex = 0;
+    } else if (quickSearchIndex >= len) {
+      quickSearchIndex = len - 1;
+    }
+  });
+
+  async function openQuickSearch() {
+    collapsedTooltip = null;
+    isUserMenuOpen = false;
+    quickSearchQuery = '';
+    quickSearchIndex = 0;
+    isQuickSearchOpen = true;
+    await tick();
+    quickSearchInputEl?.focus();
+  }
+
+  function closeQuickSearch() {
+    isQuickSearchOpen = false;
+  }
+
+  function runQuickSearchEntry(entry: QuickSearchEntry) {
+    isQuickSearchOpen = false;
+    entry.action();
+  }
+
   function switchTab(tab: NavTab) {
+    collapsedTooltip = null;
     activeTab = tab;
+    const folderId = getFolderIdForTab(tab);
+    if (folderId) {
+      openFolders[folderId] = true;
+    }
     isCreatingProject = false;
     selectedProjectId = null;
     selectedDeploymentId = null;
@@ -201,6 +516,7 @@
 
   function openProject(projectId: string, deploymentId: string | null = null) {
     activeTab = 'projects';
+    openFolders.app = true;
     isCreatingProject = false;
     selectedProjectId = projectId;
     selectedDeploymentId = deploymentId;
@@ -211,6 +527,39 @@
   }
 
   function handleKeydown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (isQuickSearchOpen) {
+        closeQuickSearch();
+      } else {
+        void openQuickSearch();
+      }
+      return;
+    }
+
+    if (isQuickSearchOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeQuickSearch();
+        return;
+      }
+      if (e.key === 'ArrowDown' && filteredQuickSearch.length > 0) {
+        e.preventDefault();
+        quickSearchIndex = (quickSearchIndex + 1) % filteredQuickSearch.length;
+        return;
+      }
+      if (e.key === 'ArrowUp' && filteredQuickSearch.length > 0) {
+        e.preventDefault();
+        quickSearchIndex = (quickSearchIndex - 1 + filteredQuickSearch.length) % filteredQuickSearch.length;
+        return;
+      }
+      if (e.key === 'Enter' && filteredQuickSearch[quickSearchIndex]) {
+        e.preventDefault();
+        runQuickSearchEntry(filteredQuickSearch[quickSearchIndex]);
+        return;
+      }
+    }
+
     if (e.key === 'Escape') {
       isUserMenuOpen = false;
       isMobileSidebarOpen = false;
@@ -290,45 +639,50 @@
       ? 'dashboard-sidebar--mobile-open'
       : ''} {sidebarCollapsed ? 'dashboard-sidebar--collapsed' : ''}"
   >
-    <div class="flex-1 overflow-y-auto overflow-x-hidden py-4 flex flex-col gap-5">
-      <div class="px-4 flex items-center {sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2">
+    <!-- Header Sidebar Terkunci di Atas (Logo, Status, Quick CTA & Quick Search) -->
+    <div class="shrink-0 pt-3.5 pb-2.5 flex flex-col gap-2 border-b border-[#2A2442]/60">
+      <div class="{sidebarCollapsed ? 'px-2 justify-center' : 'px-4 justify-start'} flex items-center">
         <button
           type="button"
           onclick={() => onNavigate('landing')}
-          class="flex items-center group cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+          class="flex items-center group cursor-pointer rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
           title="Kembali ke Beranda StarShip"
           aria-label="Kembali ke Beranda StarShip"
         >
           <BrandLogo size="md" showText={!sidebarCollapsed} inverted={true} />
         </button>
-
-        {#if !sidebarCollapsed}
-          <button
-            type="button"
-            onclick={() => (sidebarCollapsed = true)}
-            aria-label="Kecilkan sidebar"
-            class="hidden lg:inline-flex w-8 h-8 rounded-full bg-[#1A162B] hover:bg-[#2A2442] text-white/90 items-center justify-center transition-colors cursor-pointer"
-          >
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
-          </button>
-        {/if}
       </div>
 
       {#if sidebarCollapsed}
-        <div class="hidden lg:flex justify-center px-3">
+        <div class="flex flex-col items-center gap-1.5 px-2 pt-0.5">
           <button
             type="button"
-            onclick={() => (sidebarCollapsed = false)}
-            aria-label="Lebarkan sidebar"
-            title="Lebarkan sidebar"
-            class="w-9 h-9 inline-flex items-center justify-center rounded-full bg-[#1A162B] hover:bg-[#2A2442] text-white transition-colors cursor-pointer"
+            onclick={openNewProject}
+            onmouseenter={(e) => showCollapsedTooltip(e, 'Deploy Project Baru')}
+            onmouseleave={hideCollapsedTooltip}
+            onfocus={(e) => showCollapsedTooltip(e, 'Deploy Project Baru')}
+            onblur={hideCollapsedTooltip}
+            aria-label="Deploy Project Baru"
+            class="w-10 h-10 rounded-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white flex items-center justify-center transition-colors cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
           >
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span>
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+          </button>
+          <button
+            type="button"
+            onclick={() => void openQuickSearch()}
+            onmouseenter={(e) => showCollapsedTooltip(e, 'Cari Cepat', 'Ctrl K')}
+            onmouseleave={hideCollapsedTooltip}
+            onfocus={(e) => showCollapsedTooltip(e, 'Cari Cepat', 'Ctrl K')}
+            onblur={hideCollapsedTooltip}
+            aria-label="Cari Cepat (Ctrl+K)"
+            class="w-10 h-10 rounded-full bg-[#1A162B] hover:bg-[#2A2442] border border-[#2A2442] text-[#C4B5FD] hover:text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">search</span>
           </button>
         </div>
       {:else}
         <!-- Control Plane Live Status Pill -->
-        <div class="dashboard-status-pill mx-4 px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2">
+        <div class="dashboard-status-pill mx-4 px-3 py-1.5 rounded-xl flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 text-[11px] font-bold text-white">
               <span
@@ -353,11 +707,44 @@
             title="Sinkronkan semua data"
             class="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-[#C4B5FD] hover:text-[#22D3EE] cursor-pointer disabled:opacity-50 transition-colors"
           >
-            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">sync</span>
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">sync</span>
+          </button>
+        </div>
+
+        <!-- Quick Deploy CTA & Quick Search Trigger -->
+        <div class="mx-4 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onclick={openNewProject}
+            class="w-full h-8 px-3 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold flex items-center justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+          >
+            <span class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add_circle</span>
+              <span>Deploy Project</span>
+            </span>
+            <span class="material-symbols-outlined text-[15px] text-white/80" aria-hidden="true">arrow_forward</span>
+          </button>
+
+          <button
+            type="button"
+            onclick={() => void openQuickSearch()}
+            aria-label="Buka pencarian cepat (Ctrl+K)"
+            class="w-full h-8 px-2.5 rounded-xl bg-[#1A162B] hover:bg-[#221D38] border border-[#2A2442] hover:border-[#7C3AED]/70 text-[#9D96B8] hover:text-white text-[11.5px] font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+          >
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="material-symbols-outlined text-[15px] text-[#C4B5FD]" aria-hidden="true">search</span>
+              <span class="truncate">Cari menu / project...</span>
+            </span>
+            <kbd class="px-1.5 py-0.5 rounded bg-[#0E0B1A] border border-[#2A2442] text-[9.5px] font-mono text-[#C4B5FD] shrink-0">
+              Ctrl K
+            </kbd>
           </button>
         </div>
       {/if}
+    </div>
 
+    <!-- Area Navigasi Scrollable tanpa Visual Scrollbar agar efek lengkung right:0 tidak terpotong -->
+    <div class="dashboard-sidebar-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
       <nav
         bind:this={navContainerEl}
         class="dashboard-nav {sidebarCollapsed ? 'dashboard-nav--collapsed' : ''}"
@@ -389,147 +776,207 @@
             {/if}
           </div>
         {/if}
-        {#each [
-          { id: 'overview', label: 'Dashboard', icon: 'space_dashboard' },
-          { id: 'projects', label: 'Projects', icon: 'folder_copy', badge: starshipStore.projects.length },
-          { id: 'databases', label: 'Databases', icon: 'database', badge: starshipStore.databases.length },
-          { id: 'vps', label: 'Cloud VPS', icon: 'dns', badge: starshipStore.vpsInstances.length },
-          { id: 'billing', label: 'Saldo & Paket', icon: 'account_balance_wallet' },
-          { id: 'profile', label: 'Profil & SSH', icon: 'person' },
-          { id: 'deployments', label: 'Deployments', icon: 'rocket_launch', badge: starshipStore.allDeployments.length },
-          { id: 'nodes', label: 'Worker Nodes', icon: 'hub', badge: starshipStore.nodes.filter((n) => n.is_ready).length },
-          { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
-        ] as item (item.id)}
-          {@const isActive = activeTab === item.id}
-          {#if sidebarCollapsed}
-            <button
-              type="button"
-              data-nav-id={item.id}
-              onclick={() => switchTab(item.id as NavTab)}
-              aria-current={isActive ? 'page' : undefined}
-              aria-label={item.label}
-              title={item.label}
-              class="dashboard-nav-btn-collapsed relative z-10 w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
-                ? indicatorReady
-                  ? 'dashboard-nav-btn-collapsed--active'
-                  : 'dashboard-nav-btn-collapsed--active dashboard-nav-btn-collapsed--fallback'
-                : ''}"
-            >
-              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
-            </button>
-          {:else}
-            <button
-              type="button"
-              data-nav-id={item.id}
-              onclick={() => switchTab(item.id as NavTab)}
-              aria-current={isActive ? 'page' : undefined}
-              aria-label={item.label}
-              class="dashboard-nav-btn group relative z-10 w-[calc(100%-0.75rem)] lg:w-full min-h-[46px] flex items-center justify-between pl-3 pr-4 py-2 text-sm font-bold cursor-pointer mr-3 lg:mr-0 rounded-l-full rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
-                ? indicatorReady
-                  ? 'dashboard-nav-btn--active'
-                  : 'dashboard-nav-btn--active dashboard-nav-btn--fallback'
-                : ''}"
-            >
-              <span class="flex items-center gap-3 min-w-0">
-                <span
-                  class="dashboard-nav-icon w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-                >
-                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>
-                </span>
-                <span class="truncate">{item.label}</span>
+        {#if sidebarCollapsed}
+          <button
+            type="button"
+            data-nav-id="overview"
+            onclick={() => switchTab('overview')}
+            onmouseenter={(e) => showCollapsedTooltip(e, 'Dashboard')}
+            onmouseleave={hideCollapsedTooltip}
+            onfocus={(e) => showCollapsedTooltip(e, 'Dashboard')}
+            onblur={hideCollapsedTooltip}
+            aria-current={activeTab === 'overview' ? 'page' : undefined}
+            aria-label="Dashboard"
+            class="dashboard-nav-btn-collapsed relative z-10 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {activeTab === 'overview'
+              ? indicatorReady
+                ? 'dashboard-nav-btn-collapsed--active'
+                : 'dashboard-nav-btn-collapsed--active dashboard-nav-btn-collapsed--fallback'
+              : ''}"
+          >
+            <span class="material-symbols-outlined text-[19px]" aria-hidden="true">space_dashboard</span>
+          </button>
+
+          {#each sidebarFolders as folder (folder.id)}
+            <div class="w-6 h-px bg-[#2A2442] my-0.5" aria-hidden="true"></div>
+            {#each folder.items as item (item.id)}
+              {@const isActive = activeTab === item.id}
+              <button
+                type="button"
+                data-nav-id={item.id}
+                onclick={() => switchTab(item.id)}
+                onmouseenter={(e) => showCollapsedTooltip(e, item.label, item.badge)}
+                onmouseleave={hideCollapsedTooltip}
+                onfocus={(e) => showCollapsedTooltip(e, item.label, item.badge)}
+                onblur={hideCollapsedTooltip}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={item.label}
+                class="dashboard-nav-btn-collapsed relative z-10 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
+                  ? indicatorReady
+                    ? 'dashboard-nav-btn-collapsed--active'
+                    : 'dashboard-nav-btn-collapsed--active dashboard-nav-btn-collapsed--fallback'
+                  : ''}"
+              >
+                <span class="material-symbols-outlined text-[19px]" aria-hidden="true">{item.icon}</span>
+                {#if item.livePulse}
+                  <span
+                    class="absolute top-1 right-1 w-2 h-2 rounded-full ring-2 ring-[#0E0B1A] animate-pulse {item.livePulse === 'amber'
+                      ? 'bg-amber-400'
+                      : 'bg-[#22D3EE]'}"
+                    aria-hidden="true"
+                  ></span>
+                {/if}
+              </button>
+            {/each}
+          {/each}
+        {:else}
+          <!-- Top Standalone Dashboard -->
+          {@const isOverviewActive = activeTab === 'overview'}
+          <button
+            type="button"
+            data-nav-id="overview"
+            onclick={() => switchTab('overview')}
+            aria-current={isOverviewActive ? 'page' : undefined}
+            aria-label="Dashboard"
+            class="dashboard-nav-btn group relative z-10 w-[calc(100%-0.75rem)] lg:w-full min-h-[40px] flex items-center justify-between pl-3 pr-4 py-1.5 text-[13.5px] font-bold cursor-pointer mr-3 lg:mr-0 rounded-l-full rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isOverviewActive
+              ? indicatorReady
+                ? 'dashboard-nav-btn--active'
+                : 'dashboard-nav-btn--active dashboard-nav-btn--fallback'
+              : ''}"
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <span class="dashboard-nav-icon w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">space_dashboard</span>
               </span>
-              {#if item.badge !== undefined}
-                <span
-                  class="dashboard-nav-badge px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
-                >
-                  {item.badge}
+              <span class="truncate">Dashboard</span>
+            </span>
+          </button>
+
+          <!-- Collapsible Accordion Sub-Folders -->
+          {#each sidebarFolders as folder (folder.id)}
+            {@const isOpen = openFolders[folder.id]}
+            {@const folderHasActive = folder.items.some((item) => item.id === activeTab)}
+            {@const isFolderHighlighted = !isOpen && folderHasActive}
+            <div class="pt-1">
+              <button
+                type="button"
+                data-folder-id={folder.id}
+                onclick={() => toggleSidebarFolder(folder.id)}
+                aria-expanded={isOpen}
+                class="dashboard-nav-btn dashboard-folder-trigger group relative z-10 w-[calc(100%-0.75rem)] lg:w-full min-h-[34px] flex items-center justify-between pl-3 pr-4 py-1 text-[11px] font-extrabold uppercase tracking-wider cursor-pointer mr-3 lg:mr-0 rounded-l-full rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isFolderHighlighted
+                  ? indicatorReady
+                    ? 'dashboard-nav-btn--active'
+                    : 'dashboard-nav-btn--active dashboard-nav-btn--fallback'
+                  : 'dashboard-folder-trigger--idle'}"
+              >
+                <span class="flex items-center gap-2.5 min-w-0">
+                  <span class="dashboard-nav-icon w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0">
+                    <span class="material-symbols-outlined text-[14px]" aria-hidden="true">{folder.icon}</span>
+                  </span>
+                  <span class="truncate">{folder.label}</span>
                 </span>
+                <span
+                  class="material-symbols-outlined text-[15px] flex-shrink-0 transition-transform duration-200 {isOpen ? 'rotate-180' : ''}"
+                  aria-hidden="true"
+                >
+                  expand_more
+                </span>
+              </button>
+
+              {#if isOpen}
+                <div transition:slide={{ duration: 200 }} class="dashboard-folder-children relative mt-0.5 space-y-0.5">
+                  {#each folder.items as item (item.id)}
+                    {@const isActive = activeTab === item.id}
+                    <button
+                      type="button"
+                      data-nav-id={item.id}
+                      onclick={() => switchTab(item.id)}
+                      aria-current={isActive ? 'page' : undefined}
+                      aria-label={item.label}
+                      class="dashboard-nav-btn group relative z-10 w-[calc(100%-0.75rem)] lg:w-full min-h-[36px] flex items-center justify-between pl-7 pr-4 py-1 text-[13px] font-bold cursor-pointer mr-3 lg:mr-0 rounded-l-full rounded-r-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] {isActive
+                        ? indicatorReady
+                          ? 'dashboard-nav-btn--active'
+                          : 'dashboard-nav-btn--active dashboard-nav-btn--fallback'
+                        : ''}"
+                    >
+                      <span class="flex items-center gap-2.5 min-w-0">
+                        <span class="dashboard-nav-icon w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0">
+                          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">{item.icon}</span>
+                        </span>
+                        <span class="truncate">{item.label}</span>
+                      </span>
+                      <span class="flex items-center gap-1.5 shrink-0">
+                        {#if item.livePulse}
+                          <span
+                            class="w-2 h-2 rounded-full animate-pulse {item.livePulse === 'amber'
+                              ? 'bg-amber-400'
+                              : 'bg-[#22D3EE]'}"
+                            title="Proses sedang berjalan"
+                            aria-hidden="true"
+                          ></span>
+                        {/if}
+                        {#if item.badge !== undefined}
+                          <span class="dashboard-nav-badge px-2 py-0.5 rounded-full text-[10.5px] font-bold tabular-nums">
+                            {item.badge}
+                          </span>
+                        {/if}
+                      </span>
+                    </button>
+                  {/each}
+                </div>
               {/if}
-            </button>
-          {/if}
-        {/each}
+            </div>
+          {/each}
+        {/if}
       </nav>
     </div>
 
-    <!-- User Account Footer -->
-    <div class="dashboard-user-footer p-3 relative">
-      {#if isUserMenuOpen}
-        <div
-          role="menu"
-          class="absolute bottom-full left-3 {sidebarCollapsed ? 'w-56' : 'right-3'} mb-2 bg-white rounded-2xl border border-neutral-border shadow-xl p-2 z-50 panel-enter"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onclick={() => switchTab('profile')}
-            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-dark hover:bg-neutral-subtle cursor-pointer text-left"
-          >
-            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">person</span>
-            <span>Pengaturan Profil</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onclick={() => onNavigate('landing')}
-            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-dark hover:bg-neutral-subtle cursor-pointer text-left"
-          >
-            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">home</span>
-            <span>Beranda Publik</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onclick={() => {
-              void starshipStore.refreshDashboard();
-              isUserMenuOpen = false;
-            }}
-            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-dark hover:bg-neutral-subtle cursor-pointer text-left"
-          >
-            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">sync</span>
-            <span>Refresh Data API</span>
-          </button>
-          <div class="my-1 border-t border-neutral-border"></div>
-          <button
-            type="button"
-            role="menuitem"
-            onclick={handleLogout}
-            class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-red-700 hover:bg-brand-red-subtle cursor-pointer text-left"
-          >
-            <span class="material-symbols-outlined text-[17px]" aria-hidden="true">logout</span>
-            <span>Keluar</span>
-          </button>
-        </div>
-      {/if}
-
-      <button
-        type="button"
-        onclick={() => (isUserMenuOpen = !isUserMenuOpen)}
-        aria-expanded={isUserMenuOpen}
-        aria-haspopup="menu"
-        aria-label="Menu akun pengguna"
-        class="w-full min-h-[48px] p-2 rounded-2xl hover:bg-[#1A162B] flex items-center {sidebarCollapsed
-          ? 'justify-center'
-          : 'justify-between'} gap-2.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
-      >
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-full bg-[#7C3AED] border border-[#22D3EE]/40 text-white flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-sm">
-            {getUserInitials(starshipStore.user?.name, starshipStore.user?.email)}
-          </div>
-          {#if !sidebarCollapsed}
-            <div class="text-left min-w-0">
-              <p class="text-xs font-bold text-white truncate">{starshipStore.user?.name ?? 'User'}</p>
-              <p class="text-[11px] text-[#9D96B8] truncate">{starshipStore.user?.email ?? ''}</p>
+    <!-- Mini Wallet & Plan Pill (Hanya saat Sidebar Lebar) -->
+    {#if !sidebarCollapsed}
+      <div class="dashboard-user-footer shrink-0 p-3">
+        <div class="px-3 py-2 rounded-xl bg-[#1A162B] border border-[#2A2442] flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#9D96B8]">Plan:</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#7C3AED]/25 text-[#C4B5FD] text-[9.5px] font-extrabold uppercase">
+                {currentPlan}
+              </span>
             </div>
-          {/if}
+            <p class="text-xs font-extrabold text-white tabular-nums truncate mt-0.5">
+              {formatIDR(starshipStore.walletBalance)}
+              <span class="text-[10px] font-medium text-[#9D96B8]">PAYG</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onclick={() => switchTab('billing')}
+            class="px-2.5 py-1 rounded-lg bg-[#22D3EE]/15 hover:bg-[#22D3EE]/25 text-[#22D3EE] text-[10.5px] font-extrabold transition-colors cursor-pointer shrink-0"
+          >
+            Top Up
+          </button>
         </div>
-        {#if !sidebarCollapsed}
-          <span class="material-symbols-outlined text-[18px] text-[#9D96B8]" aria-hidden="true">
-            {isUserMenuOpen ? 'expand_more' : 'expand_less'}
-          </span>
-        {/if}
-      </button>
-    </div>
+      </div>
+    {/if}
   </aside>
+
+  <!-- Custom Instant Tooltip saat Sidebar Ditutup (76px) -->
+  {#if sidebarCollapsed && collapsedTooltip}
+    <div
+      role="tooltip"
+      class="hidden lg:flex fixed z-50 pointer-events-none items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0E0B1A] border border-[#2A2442] text-white text-xs font-bold shadow-xl whitespace-nowrap"
+      style="top: {collapsedTooltip.top}px; left: {collapsedTooltip.left}px; transform: translateY(-50%);"
+    >
+      <span
+        class="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 bg-[#0E0B1A] border-l border-b border-[#2A2442]"
+        aria-hidden="true"
+      ></span>
+      <span>{collapsedTooltip.label}</span>
+      {#if collapsedTooltip.badge !== undefined}
+        <span class="px-1.5 py-0.5 rounded-md bg-[#1A162B] border border-[#2A2442] text-[#C4B5FD] text-[10px] font-bold tabular-nums">
+          {collapsedTooltip.badge}
+        </span>
+      {/if}
+    </div>
+  {/if}
 
   <!-- Main Workspace -->
   <div
@@ -537,27 +984,201 @@
       ? 'dashboard-workspace--collapsed'
       : ''}"
   >
-    <!-- Mobile Header -->
-    <header class="lg:hidden bg-white border-b border-neutral-border px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-      <button
-        type="button"
-        onclick={() => (isMobileSidebarOpen = true)}
-        aria-label="Buka menu navigasi"
-        class="min-w-[44px] min-h-[44px] rounded-xl text-neutral-dark hover:bg-neutral-subtle flex items-center justify-center cursor-pointer"
-      >
-        <span class="material-symbols-outlined text-[24px]" aria-hidden="true">menu</span>
-      </button>
-      <span class="font-extrabold text-base text-neutral-dark">StarShip<span class="text-brand-red">.</span></span>
-      <button
-        type="button"
-        onclick={openNewProject}
-        class="px-3.5 py-2 rounded-xl bg-brand-red text-white text-xs font-bold cursor-pointer"
-      >
-        + Deploy
-      </button>
+    <!-- Topbar Workspace (Burger Open/Close Sidebar + Breadcrumb + Aksi Cepat) -->
+    <header class="h-14 bg-white border-b border-neutral-border px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Burger Toggle Desktop -->
+        <button
+          type="button"
+          onclick={toggleSidebarCollapsed}
+          aria-label={sidebarCollapsed ? 'Buka penuh sidebar' : 'Ciutkan sidebar'}
+          title={sidebarCollapsed ? 'Buka penuh sidebar' : 'Ciutkan sidebar'}
+          class="hidden lg:inline-flex w-9 h-9 rounded-xl text-neutral-dark hover:bg-neutral-subtle border border-transparent hover:border-neutral-border items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED]"
+        >
+          <span class="material-symbols-outlined text-[21px]" aria-hidden="true">menu</span>
+        </button>
+
+        <!-- Burger Drawer Mobile -->
+        <button
+          type="button"
+          onclick={() => (isMobileSidebarOpen = true)}
+          aria-label="Buka menu navigasi"
+          class="lg:hidden inline-flex w-10 h-10 rounded-xl text-neutral-dark hover:bg-neutral-subtle items-center justify-center cursor-pointer shrink-0"
+        >
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">menu</span>
+        </button>
+
+        <!-- Breadcrumb Desktop/Tablet -->
+        <nav aria-label="Breadcrumb" class="hidden sm:flex items-center gap-1.5 text-xs min-w-0">
+          <button
+            type="button"
+            onclick={() => switchTab('overview')}
+            class="inline-flex items-center gap-1 text-neutral-secondary hover:text-neutral-dark font-semibold transition-colors cursor-pointer shrink-0"
+          >
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">home</span>
+            <span>Home</span>
+          </button>
+          {#if activeBreadcrumb.folder}
+            <span class="material-symbols-outlined text-[14px] text-neutral-secondary/60 shrink-0" aria-hidden="true">
+              chevron_right
+            </span>
+            <span class="text-neutral-secondary font-medium truncate">{activeBreadcrumb.folder}</span>
+          {/if}
+          <span class="material-symbols-outlined text-[14px] text-neutral-secondary/60 shrink-0" aria-hidden="true">
+            chevron_right
+          </span>
+          {#if activeBreadcrumb.sub}
+            <button
+              type="button"
+              onclick={() => switchTab('projects')}
+              class="text-neutral-secondary hover:text-neutral-dark font-semibold transition-colors cursor-pointer truncate"
+            >
+              {activeBreadcrumb.page}
+            </button>
+            <span class="material-symbols-outlined text-[14px] text-neutral-secondary/60 shrink-0" aria-hidden="true">
+              chevron_right
+            </span>
+            <span class="font-bold text-neutral-dark truncate">{activeBreadcrumb.sub}</span>
+          {:else}
+            <span class="font-bold text-neutral-dark truncate">{activeBreadcrumb.page}</span>
+          {/if}
+        </nav>
+
+        <span class="sm:hidden font-extrabold text-base text-neutral-dark">StarShip<span class="text-brand-red">.</span></span>
+      </div>
+
+      <div class="flex items-center gap-2.5 shrink-0 relative">
+        <div
+          class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-[11px] font-semibold text-neutral-secondary"
+          title={starshipStore.apiBaseUrl}
+        >
+          <span
+            class="w-2 h-2 rounded-full {starshipStore.healthState === 'online'
+              ? 'bg-emerald-500'
+              : starshipStore.healthState === 'checking'
+                ? 'bg-amber-500 animate-pulse'
+                : 'bg-rose-500'}"
+            aria-hidden="true"
+          ></span>
+          <span>Control Plane</span>
+        </div>
+
+        <button
+          type="button"
+          onclick={openNewProject}
+          class="lg:hidden px-2.5 py-1.5 rounded-xl bg-brand-red text-white text-xs font-bold cursor-pointer"
+        >
+          + Deploy
+        </button>
+
+        <!-- Profile Trigger Pojok Kanan Topbar -->
+        <button
+          type="button"
+          onclick={() => (isUserMenuOpen = !isUserMenuOpen)}
+          aria-expanded={isUserMenuOpen}
+          aria-haspopup="menu"
+          aria-label="Menu profil akun"
+          class="flex items-center gap-2.5 px-2 py-1 rounded-xl hover:bg-neutral-subtle border border-transparent hover:border-neutral-border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED]"
+        >
+          <div class="w-8 h-8 rounded-full {userAvatarUrl ? 'bg-white' : 'bg-[#7C3AED]'} border border-[#22D3EE]/40 text-white flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-xs overflow-hidden">
+            {#if userAvatarUrl}
+              <img
+                src={userAvatarUrl}
+                alt={starshipStore.user?.name ?? 'Avatar pengguna'}
+                onerror={() => (avatarLoadError = true)}
+                class="w-full h-full object-cover"
+              />
+            {:else}
+              {getUserInitials(starshipStore.user?.name, starshipStore.user?.email)}
+            {/if}
+          </div>
+          <div class="hidden sm:block text-left min-w-0 max-w-[180px]">
+            <p class="text-xs font-bold text-neutral-dark truncate leading-tight">
+              {starshipStore.user?.name ?? 'User'}
+            </p>
+            {#if starshipStore.user?.email}
+              <p class="text-[10.5px] text-neutral-secondary truncate leading-tight">
+                {starshipStore.user.email}
+              </p>
+            {/if}
+          </div>
+          <span
+            class="hidden sm:inline material-symbols-outlined text-[17px] text-neutral-secondary transition-transform duration-150 {isUserMenuOpen
+              ? 'rotate-180'
+              : ''}"
+            aria-hidden="true"
+          >
+            expand_more
+          </span>
+        </button>
+
+        {#if isUserMenuOpen}
+          <button
+            type="button"
+            aria-label="Tutup menu akun"
+            onclick={() => (isUserMenuOpen = false)}
+            class="fixed inset-0 z-40 cursor-default"
+            tabindex="-1"
+          ></button>
+
+          <div
+            role="menu"
+            class="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-neutral-border bg-white shadow-2xl overflow-hidden z-50 panel-enter"
+          >
+            <!-- Bagian Atas Popover Profil (Dark Solid senada Avatar & Sidebar) -->
+            <div class="bg-[#0E0B1A] px-5 py-5 text-center border-b border-[#2A2442]">
+              <div class="w-16 h-16 mx-auto rounded-full {userAvatarUrl ? 'bg-white' : 'bg-[#7C3AED]'} border-2 border-[#22D3EE]/50 text-white flex items-center justify-center text-lg font-extrabold shadow-md overflow-hidden">
+                {#if userAvatarUrl}
+                  <img
+                    src={userAvatarUrl}
+                    alt={starshipStore.user?.name ?? 'Avatar pengguna'}
+                    onerror={() => (avatarLoadError = true)}
+                    class="w-full h-full object-cover"
+                  />
+                {:else}
+                  {getUserInitials(starshipStore.user?.name, starshipStore.user?.email)}
+                {/if}
+              </div>
+              {#if starshipStore.user?.email}
+                <p class="mt-3 text-xs font-semibold text-white/95 break-all leading-snug">
+                  {starshipStore.user.email}
+                </p>
+              {/if}
+              <p class="mt-1 text-[11px] font-extrabold uppercase tracking-wide text-[#9D96B8]">
+                {starshipStore.user?.name ?? 'User'}
+              </p>
+              <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1A162B] border border-[#2A2442] text-[10px] font-bold text-[#C4B5FD]">
+                <span class="uppercase">{currentPlan}</span>
+                <span aria-hidden="true">•</span>
+                <span class="tabular-nums text-[#22D3EE]">{formatIDR(starshipStore.walletBalance)}</span>
+              </div>
+            </div>
+
+            <!-- Bagian Bawah Popover Profil: Profile & Sign out -->
+            <div class="bg-[#F8FAFC] p-3 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => switchTab('profile')}
+                class="flex-1 px-3 py-2 rounded-xl bg-white hover:bg-neutral-subtle border border-neutral-border text-xs font-bold text-neutral-dark text-center transition-colors cursor-pointer"
+              >
+                Profile
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onclick={handleLogout}
+                class="flex-1 px-3 py-2 rounded-xl bg-white hover:bg-brand-red-subtle border border-neutral-border hover:border-red-200 text-xs font-bold text-red-700 text-center transition-colors cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
     </header>
 
-    <main class="flex-1 p-5 sm:p-8 lg:px-10 lg:py-8 w-full">
+    <main class="flex-1 p-5 sm:p-8 lg:px-10 lg:py-6 w-full">
       {#if activeTab === 'overview'}
         {@const projectsCount = starshipStore.dashboardStats?.projects_count ?? starshipStore.projects.length}
         {@const deploymentsCount = starshipStore.dashboardStats?.deployments_count ?? starshipStore.allDeployments.length}
@@ -620,8 +1241,9 @@
                 <div class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums">
                   {formatIDR(starshipStore.walletBalance)}
                 </div>
-                <p class="text-[11px] text-slate-400 mt-1">
-                  Paket aktif: <strong class="text-white uppercase">{currentPlan}</strong>
+                <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
+                  <span>Paket aktif:</span>
+                  <strong class="px-2 py-0.5 rounded-full bg-[#EC4899]/20 border border-[#EC4899]/40 text-[#EC4899] uppercase text-[10px] tracking-wider">{currentPlan}</strong>
                 </p>
               </div>
             </div>
@@ -1437,6 +2059,94 @@
   onClose={() => (previewTarget = null)}
 />
 
+<!-- Quick Search / Command Palette Modal (Ctrl+K) -->
+{#if isQuickSearchOpen}
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Pencarian cepat dashboard"
+    class="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-[#0A0A12]/65 backdrop-blur-xs"
+  >
+    <button
+      type="button"
+      aria-label="Tutup pencarian cepat"
+      onclick={closeQuickSearch}
+      class="fixed inset-0 cursor-default"
+      tabindex="-1"
+    ></button>
+    <div class="relative z-10 w-full max-w-lg bg-white rounded-3xl border border-neutral-border shadow-2xl overflow-hidden panel-enter">
+      <div class="px-4 py-3.5 border-b border-neutral-border flex items-center gap-3">
+        <span class="material-symbols-outlined text-[20px] text-[#7C3AED]" aria-hidden="true">search</span>
+        <input
+          bind:this={quickSearchInputEl}
+          bind:value={quickSearchQuery}
+          type="text"
+          placeholder="Cari menu, project, database, atau Cloud VPS..."
+          class="flex-1 bg-transparent text-sm font-medium text-neutral-dark placeholder:text-neutral-secondary focus:outline-none"
+        />
+        <button
+          type="button"
+          onclick={closeQuickSearch}
+          class="px-2 py-1 rounded-lg bg-neutral-subtle border border-neutral-border text-[11px] font-bold text-neutral-secondary hover:text-neutral-dark cursor-pointer"
+        >
+          ESC
+        </button>
+      </div>
+
+      <div class="max-h-[55vh] overflow-y-auto p-2 space-y-1">
+        {#if filteredQuickSearch.length === 0}
+          <div class="py-10 text-center text-sm text-neutral-secondary">
+            Tidak ada hasil untuk "<span class="font-bold text-neutral-dark">{quickSearchQuery}</span>"
+          </div>
+        {:else}
+          {#each filteredQuickSearch as entry, idx (entry.id)}
+            {@const isSelected = idx === quickSearchIndex}
+            <button
+              type="button"
+              onclick={() => runQuickSearchEntry(entry)}
+              onmouseenter={() => (quickSearchIndex = idx)}
+              class="w-full px-3 py-2.5 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer {isSelected
+                ? 'bg-[#EDE9FE] text-neutral-dark'
+                : 'hover:bg-neutral-subtle text-neutral-dark'}"
+            >
+              <span class="flex items-center gap-3 min-w-0">
+                <span
+                  class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 {isSelected
+                    ? 'bg-[#7C3AED] text-white'
+                    : 'bg-neutral-subtle text-[#7C3AED]'}"
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">{entry.icon}</span>
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-bold truncate">{entry.label}</span>
+                  {#if entry.meta}
+                    <span class="block text-[11.5px] text-neutral-secondary truncate">{entry.meta}</span>
+                  {/if}
+                </span>
+              </span>
+              <span class="flex items-center gap-2 shrink-0">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-secondary">
+                  {entry.group}
+                </span>
+                {#if entry.badge !== undefined}
+                  <span class="px-2 py-0.5 rounded-full bg-white border border-neutral-border text-[11px] font-bold text-neutral-dark tabular-nums">
+                    {entry.badge}
+                  </span>
+                {/if}
+              </span>
+            </button>
+          {/each}
+        {/if}
+      </div>
+
+      <div class="px-4 py-2.5 bg-neutral-subtle border-t border-neutral-border flex items-center justify-between text-[11px] text-neutral-secondary">
+        <span>Navigasi cepat StarShip</span>
+        <span class="font-mono">↑↓ Pilih · Enter Buka · Esc Tutup</span>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .dashboard-shell {
     min-height: 100vh;
@@ -1474,18 +2184,27 @@
     border-top: 1px solid #2a2442;
   }
 
+  .dashboard-sidebar-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .dashboard-sidebar-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
   .dashboard-nav {
     position: relative;
     padding: 1rem 0 1rem 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 0.375rem;
+    gap: 0.25rem;
   }
 
   .dashboard-nav--collapsed {
     padding: 0.75rem 0;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.45rem;
   }
 
   .dashboard-nav-indicator {
@@ -1494,15 +2213,37 @@
     top: 0;
     left: 0.75rem;
     right: 0.75rem;
-    z-index: 0;
+    z-index: 1;
     background-color: #f8fafc;
     border-radius: 9999px 0.75rem 0.75rem 9999px;
   }
 
+  .dashboard-folder-trigger--idle {
+    color: #9d96b8;
+  }
+
+  .dashboard-folder-trigger--idle:hover {
+    background-color: rgba(26, 22, 43, 0.55);
+    color: #ffffff;
+  }
+
+  .dashboard-folder-children::before {
+    content: '';
+    position: absolute;
+    left: 1.375rem;
+    top: 0.2rem;
+    bottom: 0.35rem;
+    width: 1.5px;
+    border-radius: 9999px;
+    background-color: #2a2442;
+    pointer-events: none;
+    z-index: 0;
+  }
+
   .dashboard-nav-indicator--collapsed {
-    left: calc(50% - 22px);
+    left: calc(50% - 20px);
     right: auto;
-    width: 2.75rem;
+    width: 2.5rem;
     background-color: #ffffff;
     border-radius: 9999px;
     box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.25);

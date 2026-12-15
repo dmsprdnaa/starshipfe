@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { starshipStore } from '../store.svelte';
   import { formatIDR } from '../types';
-  import BrandLogo from './BrandLogo.svelte';
   import FeatureArtwork from './FeatureArtwork.svelte';
   import FrameworkBadge from './FrameworkBadge.svelte';
 
@@ -15,6 +14,173 @@
   let isScrolled = $state(false);
   let isMobileNavOpen = $state(false);
   let activeInfoModal = $state<'docs' | 'sla' | 'terms' | 'privacy' | 'support' | null>(null);
+  let hoveredWorkflowStep = $state<number | null>(null);
+  let interactedWorkflowSteps = $state<Record<number, boolean>>({});
+  let heroMockupEl = $state<HTMLElement | null>(null);
+  let threadWrapEl = $state<HTMLElement | null>(null);
+  let threadPathEl = $state<SVGPathElement | null>(null);
+  let threadW = $state(1440);
+  let threadH = $state(2400);
+  let threadLength = $state(0);
+  let threadProgress = $state(0.02);
+  let threadDotPx = $state({ x: 1160, y: 0 });
+  let rocketAngle = $state(180);
+  let lastThreadScrollY = 0;
+  let threadScrollDir: 1 | -1 = 1;
+
+  type OrbitSeg = [number, number, number, number, number, number];
+  const PRIMARY_ORBIT_POINTS: { start: [number, number]; segs: OrbitSeg[] } = {
+    start: [1160, 0],
+    segs: [
+      [1120, 140, 260, 90, 120, 310],
+      [20, 450, 210, 530, 620, 595],
+      [1060, 665, 1370, 610, 1380, 830],
+      [1390, 1030, 1080, 1115, 680, 1175],
+      [320, 1230, 50, 1185, 75, 1420],
+      [95, 1625, 450, 1665, 920, 1720],
+      [1280, 1765, 1390, 1850, 1310, 2050],
+      [1240, 2230, 860, 2275, 720, 2400]
+    ]
+  };
+  const COMPANION_ORBIT_POINTS: { start: [number, number]; segs: OrbitSeg[] } = {
+    start: [1220, 0],
+    segs: [
+      [1180, 180, 190, 70, 85, 330],
+      [-10, 510, 290, 520, 680, 615],
+      [1110, 715, 1325, 585, 1345, 860],
+      [1365, 1100, 1010, 1090, 610, 1190],
+      [260, 1280, 90, 1150, 115, 1450],
+      [140, 1690, 520, 1640, 965, 1745],
+      [1320, 1830, 1350, 1890, 1265, 2085],
+      [1190, 2255, 810, 2295, 740, 2400]
+    ]
+  };
+
+  function buildScaledPath(spec: { start: [number, number]; segs: OrbitSeg[] }, w: number, h: number): string {
+    const sx = (x: number) => ((x / 1440) * w).toFixed(1);
+    const sy = (y: number) => ((y / 2400) * h).toFixed(1);
+    const curves = spec.segs
+      .map(([x1, y1, x2, y2, x, y]) => `C${sx(x1)} ${sy(y1)}, ${sx(x2)} ${sy(y2)}, ${sx(x)} ${sy(y)}`)
+      .join(' ');
+    return `M${sx(spec.start[0])} ${sy(spec.start[1])} ${curves}`;
+  }
+
+  let primaryOrbitD = $derived(buildScaledPath(PRIMARY_ORBIT_POINTS, threadW, threadH));
+  let companionOrbitD = $derived(buildScaledPath(COMPANION_ORBIT_POINTS, threadW, threadH));
+
+  function shortestRotation(current: number, target: number): number {
+    let delta = (((target - current + 180) % 360) + 360) % 360 - 180;
+    if (delta === -180) delta = 180;
+    return current + delta;
+  }
+
+  function updateThreadScroll() {
+    if (typeof window === 'undefined' || !threadWrapEl || !threadPathEl || threadLength <= 0) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const scrollY = window.scrollY;
+    if (scrollY > lastThreadScrollY + 1) {
+      threadScrollDir = 1;
+    } else if (scrollY < lastThreadScrollY - 1) {
+      threadScrollDir = -1;
+    }
+    lastThreadScrollY = scrollY;
+
+    const clamped = reduced
+      ? 1
+      : Math.min(
+          0.992,
+          Math.max(
+            0.015,
+            (window.innerHeight * 0.62 - threadWrapEl.getBoundingClientRect().top) /
+              Math.max(1, threadWrapEl.getBoundingClientRect().height)
+          )
+        );
+    threadProgress = clamped;
+
+    const dist = threadLength * clamped;
+    const pt = threadPathEl.getPointAtLength(dist);
+    threadDotPx = { x: pt.x, y: pt.y };
+
+    const p1 = threadPathEl.getPointAtLength(Math.max(0, dist - 4));
+    const p2 = threadPathEl.getPointAtLength(Math.min(threadLength, dist + 4));
+    const dir = reduced ? 1 : threadScrollDir;
+    const dx = (p2.x - p1.x) * dir;
+    const dy = (p2.y - p1.y) * dir;
+    if (dx !== 0 || dy !== 0) {
+      const tangentDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      rocketAngle = shortestRotation(rocketAngle, tangentDeg + 90);
+    }
+  }
+
+  $effect(() => {
+    if (!threadWrapEl || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      if (!threadWrapEl) return;
+      const w = threadWrapEl.clientWidth;
+      const h = threadWrapEl.clientHeight;
+      if (w > 0 && h > 0) {
+        threadW = w;
+        threadH = h;
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(threadWrapEl);
+    return () => ro.disconnect();
+  });
+
+  $effect(() => {
+    void primaryOrbitD;
+    if (!threadPathEl) return;
+    threadLength = threadPathEl.getTotalLength();
+    updateThreadScroll();
+  });
+
+  function revealOnScroll(node: HTMLElement, options: { threshold?: number } = {}) {
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
+      node.classList.add('is-revealed');
+      return {};
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      node.classList.add('is-revealed');
+      return {};
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            node.classList.add('is-revealed');
+          } else {
+            node.classList.remove('is-revealed');
+          }
+        }
+      },
+      {
+        threshold: options.threshold ?? 0.08,
+        rootMargin: '0px 0px -24px 0px'
+      }
+    );
+
+    observer.observe(node);
+    return {
+      destroy() {
+        observer.disconnect();
+      }
+    };
+  }
+
+  function activateWorkflowStep(step: number) {
+    hoveredWorkflowStep = step;
+    interactedWorkflowSteps = { ...interactedWorkflowSteps, [step]: true };
+  }
+
+  function leaveWorkflowStep(step: number) {
+    if (hoveredWorkflowStep === step) {
+      hoveredWorkflowStep = null;
+    }
+  }
 
   const infoModalContent: Record<
     'docs' | 'sla' | 'terms' | 'privacy' | 'support',
@@ -196,7 +362,7 @@
   });
 
   // FAQ state
-  let openFaq = $state<number | null>(0);
+  let openFaq = $state<number | null>(null);
   const faqs = [
     {
       q: 'Bagaimana cara deploy website di StarShip?',
@@ -227,7 +393,15 @@
 
   function handleScroll() {
     if (typeof window === 'undefined') return;
-    isScrolled = window.scrollY > 24;
+    const y = window.scrollY;
+    isScrolled = y > 24;
+    if (heroMockupEl && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const clamped = Math.min(600, Math.max(0, y));
+      const shiftY = -(clamped * 0.045);
+      const scale = 1 - Math.min(0.025, clamped * 0.00004);
+      heroMockupEl.style.transform = `translate3d(0, ${shiftY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+    }
+    updateThreadScroll();
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -259,9 +433,15 @@
     >
       <a
         href="#top"
-        class="flex items-center group flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+        aria-label="StarShip Beranda"
+        class="h-9 sm:h-10 flex items-center overflow-hidden group flex-shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
       >
-        <BrandLogo size="md" />
+        <img
+          src="/icon/logonavbar.png"
+          alt="StarShip"
+          class="h-14 sm:h-[68px] w-auto max-w-none -mx-6 sm:-mx-7 object-contain select-none transition-transform duration-200 group-hover:scale-[1.03]"
+          draggable="false"
+        />
       </a>
 
       <nav class="hidden lg:flex items-center gap-7 text-sm font-semibold text-neutral-secondary" aria-label="Navigasi utama">
@@ -354,7 +534,7 @@
       <div class="hero-orbit hero-orbit-third" bind:this={heroOrbitThird} aria-hidden="true"></div>
 
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
-        <div class="max-w-4xl mx-auto text-center">
+        <div class="max-w-4xl mx-auto text-center" use:revealOnScroll={{ threshold: 0.05 }}>
           <p class="sr-only">Layanan: Shared hosting, Cloud VPS, database, terminal, Git deployment, keamanan environment, dan build cepat.</p>
           <div
             class="hero-icon-stage mx-auto mb-7 sm:mb-9"
@@ -379,19 +559,32 @@
               </span>
             {/each}
           </div>
-          <span class="inline-flex items-center gap-2 rounded-full border border-brand-border bg-white/90 px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-brand-red">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
+          <span
+            class="reveal-item inline-flex items-center gap-2 rounded-full border border-brand-border bg-white/90 px-3.5 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.14em] text-brand-red"
+            style="--stagger: 0;"
+          >
+            <span class="inline-flex items-center gap-1" aria-hidden="true">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#7C3AED]"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#EC4899]"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]"></span>
+            </span>
             Shared Hosting · Cloud VPS · Git Deploy
           </span>
-          <h1 class="mt-5 text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]">
+          <h1
+            class="reveal-item mt-5 text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]"
+            style="--stagger: 1;"
+          >
             Infrastruktur Web<br class="hidden sm:block" />
-            <span class="text-brand-red">Siap Tumbuh</span> Bersama Bisnismu
+            <span class="text-[#EC4899]">Siap Tumbuh</span> Bersama Bisnismu
           </h1>
-          <p class="mt-6 text-base sm:text-lg text-neutral-secondary max-w-2xl mx-auto leading-relaxed">
+          <p
+            class="reveal-item mt-6 text-base sm:text-lg text-neutral-secondary max-w-2xl mx-auto leading-relaxed"
+            style="--stagger: 2;"
+          >
             Kelola shared hosting dan Cloud VPS dari satu panel. Hubungkan repository Git, deploy aplikasi, dan pantau layanan tanpa repot mengurus server.
           </p>
 
-          <div class="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3.5">
+          <div class="reveal-item mt-8 flex flex-col sm:flex-row items-center justify-center gap-3.5" style="--stagger: 3;">
             <button
               type="button"
               onclick={() => goPortal('projects')}
@@ -408,12 +601,17 @@
               <span class="material-symbols-outlined text-[19px]" aria-hidden="true">arrow_forward</span>
             </a>
           </div>
-          <p class="mt-5 text-xs font-medium text-neutral-secondary">Deploy dari Git · Hosting terkelola · VPS fleksibel</p>
+          <p class="reveal-item mt-5 text-xs font-medium text-neutral-secondary" style="--stagger: 4;">Deploy dari Git · Hosting terkelola · VPS fleksibel</p>
         </div>
 
-        <!-- Product Interface Preview Mockup -->
-        <div class="mt-12 sm:mt-14 max-w-4xl mx-auto" aria-label="Pratinjau antarmuka dashboard StarShip">
-          <div class="rounded-3xl bg-[#0A0A12] border border-[#2E2A4A] shadow-2xl overflow-hidden text-left">
+        <!-- Product Interface Preview Mockup (Scroll Parallax + Reveal) -->
+        <div
+          class="mt-12 sm:mt-14 max-w-4xl mx-auto"
+          aria-label="Pratinjau antarmuka dashboard StarShip"
+          use:revealOnScroll={{ threshold: 0.06 }}
+        >
+          <div bind:this={heroMockupEl} class="hero-mockup-parallax will-change-transform">
+            <div class="reveal-item rounded-3xl bg-[#0A0A12] border border-[#2E2A4A] shadow-2xl overflow-hidden text-left" style="--stagger: 1;">
             <div class="px-4 sm:px-6 py-3 bg-[#121222] border-b border-white/10 flex items-center justify-between gap-3">
               <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-rose-400/80" aria-hidden="true"></span>
@@ -501,6 +699,7 @@
                 <span class="inline-flex items-center gap-1.5"><FrameworkBadge stack="static" size={14} /> Static</span>
               </div>
             </div>
+            </div>
           </div>
         </div>
 
@@ -513,159 +712,483 @@
       </div>
     </section>
 
-    <!-- 3-STEP WORKFLOW -->
-    <section id="cara-kerja" class="relative pt-8 sm:pt-10 pb-14 lg:pt-12 lg:pb-20 bg-neutral-surface">
-      <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
-        <div class="max-w-3xl">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
+    <div bind:this={threadWrapEl} class="page-thread-wrap relative overflow-x-clip">
+      <!-- Organic Winding Orbit Ribbon (Continuous asymmetrical dual-path from Hero to Footer) -->
+      <div class="pointer-events-none absolute inset-0 z-[3] overflow-hidden" aria-hidden="true">
+        <svg
+          viewBox="0 0 {threadW} {threadH}"
+          class="w-full h-full block"
+          fill="none"
+        >
+          <path
+            d={primaryOrbitD}
+            stroke="#7C3AED"
+            stroke-opacity="0.12"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <path
+            d={companionOrbitD}
+            stroke="#22D3EE"
+            stroke-opacity="0.3"
+            stroke-width="1.5"
+            stroke-dasharray="5 8"
+            stroke-linecap="round"
+          />
+          <path
+            bind:this={threadPathEl}
+            d={primaryOrbitD}
+            stroke="#7C3AED"
+            stroke-opacity="0.46"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            style="stroke-dasharray: {threadLength}; stroke-dashoffset: {threadLength * (1 - threadProgress)};"
+          />
+        </svg>
+        {#if threadLength > 0}
+          <div
+            class="absolute pointer-events-none"
+            style="left: {threadDotPx.x}px; top: {threadDotPx.y}px; transform: translate(-50%, -50%);"
+          >
+            <img
+              src="/icon/roket.png"
+              alt=""
+              class="thread-rocket w-[48px] h-[48px] sm:w-[60px] sm:h-[60px] object-contain select-none"
+              style="transform: rotate({rocketAngle}deg); transform-origin: 50% 50%;"
+              draggable="false"
+            />
+          </div>
+        {/if}
+      </div>
+
+    <!-- 3-STEP WORKFLOW (Minimal Paper Slot Style + Blueprint Grid) -->
+    <section id="cara-kerja" class="section-workflow relative pt-10 sm:pt-12 pb-16 lg:pt-14 lg:pb-24 bg-neutral-surface overflow-hidden">
+      <div class="section-grid-overlay" aria-hidden="true"></div>
+      <div class="relative z-10 max-w-5xl mx-auto px-6 lg:px-10">
+        <div class="text-center max-w-2xl mx-auto" use:revealOnScroll>
+          <h2 class="reveal-item text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight" style="--stagger: 0;">
             Dari Repository ke Live URL<br class="hidden md:inline" /> dalam 3 Langkah
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary leading-relaxed max-w-2xl">
+          <p class="reveal-item mt-3 text-sm sm:text-base text-neutral-secondary leading-relaxed" style="--stagger: 1;">
             Tidak perlu setup Nginx, sertifikat SSL manual, atau konfigurasi server yang rumit. Fokus ke kode, biarkan StarShip mengelola proses deploy Anda.
           </p>
         </div>
 
-        <div class="workflow-steps mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
-            <div class="flex items-center justify-between gap-2 mb-5">
-              <div class="w-11 h-11 rounded-2xl bg-[#7C3AED]/10 text-[#7C3AED] flex items-center justify-center">
-                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">link</span>
+        <ol class="mt-14 list-none p-0 grid grid-cols-1 md:grid-cols-3 gap-12 md:gap-8 lg:gap-12 items-stretch" use:revealOnScroll={{ threshold: 0.08 }}>
+          <!-- Step 01 -->
+          <li
+            class="reveal-item workflow-slot flex flex-col items-center text-center"
+            style="--stagger: 0;"
+            onmouseenter={() => activateWorkflowStep(1)}
+            onmouseleave={() => leaveWorkflowStep(1)}
+          >
+            <span
+              class="workflow-slot-num block select-none font-extrabold tabular-nums tracking-[-0.05em] leading-[0.8] {hoveredWorkflowStep === 1
+                ? 'workflow-slot-num--enter'
+                : interactedWorkflowSteps[1]
+                  ? 'workflow-slot-num--leave'
+                  : ''}"
+              style="color: #7C3AED;"
+              aria-hidden="true"
+            >
+              01
+            </span>
+            <div class="workflow-slot-body flex-1 w-full pt-8 pb-2 px-3 flex flex-col items-center">
+              <h3 class="text-sm sm:text-[15px] font-extrabold uppercase tracking-wide text-[#0A0A12]">
+                Hubungkan Repository
+              </h3>
+              <p class="mt-3 text-[13px] sm:text-sm text-neutral-secondary leading-relaxed max-w-[260px]">
+                Import repository publik maupun private langsung lewat GitHub, lalu pilih branch target (<code class="font-mono">main</code>, <code class="font-mono">staging</code>, dll.).
+              </p>
+              <div class="mt-auto pt-6 flex flex-col items-center gap-2">
+                <span class="material-symbols-outlined text-[28px] text-[#0A0A12]" aria-hidden="true">link</span>
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-secondary">
+                  <FrameworkBadge stack="github" size={13} /> GitHub &amp; Git
+                </span>
               </div>
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-[11px] font-semibold text-neutral-dark">
-                <FrameworkBadge stack="github" size={13} /> GitHub &amp; Git
-              </span>
             </div>
-            <h3 class="text-lg font-extrabold text-neutral-dark">1. Hubungkan GitHub atau URL Repo</h3>
-            <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Import repository publik maupun private langsung lewat GitHub, lalu pilih branch target (<code>main</code>, <code>staging</code>, dll.).
-            </p>
-          </div>
+          </li>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
-            <div class="flex items-center justify-between gap-2 mb-5">
-              <div class="w-11 h-11 rounded-2xl bg-[#22D3EE]/15 text-[#0891B2] flex items-center justify-center">
-                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">tune</span>
-              </div>
-              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border">
-                <FrameworkBadge stack="nextjs" size={14} />
-                <FrameworkBadge stack="vite" size={14} />
-                <FrameworkBadge stack="svelte" size={14} />
-                <FrameworkBadge stack="golang" size={14} />
+          <!-- Step 02 -->
+          <li
+            class="reveal-item workflow-slot flex flex-col items-center text-center"
+            style="--stagger: 1;"
+            onmouseenter={() => activateWorkflowStep(2)}
+            onmouseleave={() => leaveWorkflowStep(2)}
+          >
+            <span
+              class="workflow-slot-num block select-none font-extrabold tabular-nums tracking-[-0.05em] leading-[0.8] {hoveredWorkflowStep === 2
+                ? 'workflow-slot-num--enter'
+                : interactedWorkflowSteps[2]
+                  ? 'workflow-slot-num--leave'
+                  : ''}"
+              style="color: #22D3EE;"
+              aria-hidden="true"
+            >
+              02
+            </span>
+            <div class="workflow-slot-body flex-1 w-full pt-8 pb-2 px-3 flex flex-col items-center">
+              <h3 class="text-sm sm:text-[15px] font-extrabold uppercase tracking-wide text-[#0A0A12]">
+                Atur Framework &amp; Env
+              </h3>
+              <p class="mt-3 text-[13px] sm:text-sm text-neutral-secondary leading-relaxed max-w-[260px]">
+                Pilih preset framework dan tempel konfigurasi environment langsung dari dashboard — kunci rahasia tersimpan aman dan terenkripsi.
+              </p>
+              <div class="mt-auto pt-6 flex flex-col items-center gap-2">
+                <span class="material-symbols-outlined text-[28px] text-[#0A0A12]" aria-hidden="true">tune</span>
+                <div class="inline-flex items-center gap-1.5">
+                  <FrameworkBadge stack="nextjs" size={14} />
+                  <FrameworkBadge stack="vite" size={14} />
+                  <FrameworkBadge stack="svelte" size={14} />
+                  <FrameworkBadge stack="golang" size={14} />
+                </div>
               </div>
             </div>
-            <h3 class="text-lg font-extrabold text-neutral-dark">2. Atur Framework &amp; Env Vars</h3>
-            <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Pilih preset framework dan tempel konfigurasi environment langsung dari dashboard — kunci rahasia tersimpan aman dan terenkripsi.
-            </p>
-          </div>
+          </li>
 
-          <div class="workflow-card rounded-3xl bg-white border border-neutral-border p-7 shadow-subtle flex flex-col">
-            <div class="flex items-center justify-between gap-2 mb-5">
-              <div class="w-11 h-11 rounded-2xl bg-[#0A0A12]/10 text-[#0A0A12] flex items-center justify-center">
-                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bolt</span>
+          <!-- Step 03 -->
+          <li
+            class="reveal-item workflow-slot flex flex-col items-center text-center"
+            style="--stagger: 2;"
+            onmouseenter={() => activateWorkflowStep(3)}
+            onmouseleave={() => leaveWorkflowStep(3)}
+          >
+            <span
+              class="workflow-slot-num block select-none font-extrabold tabular-nums tracking-[-0.05em] leading-[0.8] {hoveredWorkflowStep === 3
+                ? 'workflow-slot-num--enter'
+                : interactedWorkflowSteps[3]
+                  ? 'workflow-slot-num--leave'
+                  : ''}"
+              style="color: #EC4899;"
+              aria-hidden="true"
+            >
+              03
+            </span>
+            <div class="workflow-slot-body flex-1 w-full pt-8 pb-2 px-3 flex flex-col items-center">
+              <h3 class="text-sm sm:text-[15px] font-extrabold uppercase tracking-wide text-[#0A0A12]">
+                Online &amp; Auto-Deploy
+              </h3>
+              <p class="mt-3 text-[13px] sm:text-sm text-neutral-secondary leading-relaxed max-w-[260px]">
+                Setiap kali Anda melakukan <code class="font-mono">git push</code>, aplikasi otomatis dibangun ulang dan langsung live tanpa downtime.
+              </p>
+              <div class="mt-auto pt-6 flex flex-col items-center gap-2">
+                <span class="material-symbols-outlined text-[28px] text-[#0A0A12]" aria-hidden="true">bolt</span>
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-emerald-700">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                  *.starship.id
+                </span>
               </div>
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-mono font-semibold text-emerald-700">
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
-                *.starship.id
-              </span>
             </div>
-            <h3 class="text-lg font-extrabold text-neutral-dark">3. Online Seketika &amp; Auto-Deploy</h3>
-            <p class="mt-2 text-sm text-neutral-secondary leading-relaxed">
-              Setiap kali Anda melakukan <code>git push</code>, aplikasi otomatis dibangun ulang dan langsung live tanpa downtime.
-            </p>
-          </div>
-        </div>
+          </li>
+        </ol>
       </div>
     </section>
 
-    <!-- ECOSYSTEM FEATURES -->
-    <section id="fitur" class="section-features relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+    <!-- ECOSYSTEM FEATURES (Full-Section Dot Grid + Open Connected Architecture Canvas) -->
+    <section id="fitur" class="section-features relative pt-28 pb-24 lg:pt-32 lg:pb-32 overflow-hidden">
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
-        <div class="max-w-2xl mb-10">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
+        <div class="text-center max-w-2xl mx-auto mb-12" use:revealOnScroll>
+          <span class="reveal-item inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white border border-[#DDD6FE] shadow-subtle text-[11px] font-bold text-[#7C3AED] uppercase tracking-wider mb-3" style="--stagger: 0;">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
+            <span>Ekosistem Infrastruktur</span>
+          </span>
+          <h2 class="reveal-item text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight" style="--stagger: 1;">
             Infrastruktur Ringan yang Siap Skala
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary leading-relaxed">
-            Panel hosting modern yang ringkas dan transparan untuk aplikasi web, API backend, hingga Cloud VPS bisnis Anda.
+          <p class="reveal-item mt-3 text-base text-neutral-secondary leading-relaxed" style="--stagger: 2;">
+            Panel hosting modern yang ringkas dan terhubung otomatis untuk aplikasi web, API backend, database, hingga Cloud VPS Anda.
           </p>
         </div>
 
-        <div class="feature-grid grid grid-cols-1 md:grid-cols-12 gap-6">
-          <div class="feature-card eco-card-v2 p-7">
-            <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Git Push Auto-Deploy</h3>
-                <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Setiap push ke GitHub otomatis memicu build versi terbaru secara instan, lengkap dengan kontrol batalkan build kapan saja.
-                </p>
-              </div>
-              <FeatureArtwork variant="git" />
+        <!-- Open Node Flow Canvas (sits directly on full-section dot-grid background) -->
+        <div class="relative z-10 flex flex-col items-center pt-2" use:revealOnScroll={{ threshold: 0.06 }}>
+            <!-- 1. Root Node Pill -->
+            <div class="reveal-item eco-node-pill relative z-10 inline-flex flex-wrap items-center justify-center gap-2.5 px-4 py-2 rounded-2xl bg-white border border-[#DDD6FE] shadow-sm text-xs" style="--stagger: 0;">
+              <span class="text-neutral-secondary font-medium">Control Plane:</span>
+              <span class="inline-flex items-center gap-1.5 font-extrabold text-[#0A0A12]">
+                <span class="w-5 h-5 rounded-md bg-[#7C3AED]/12 text-[#7C3AED] flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">bolt</span>
+                </span>
+                StarShip Core
+              </span>
+              <span class="hidden sm:inline text-slate-300">•</span>
+              <span class="font-mono text-[11px] text-emerald-700 font-semibold inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true"></span>
+                SLA 99.9%
+              </span>
             </div>
-          </div>
 
-          <div class="feature-card eco-card-v2 p-7">
-            <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Penjadwalan Server Pintar</h3>
-                <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Memantau beban CPU, memori, dan kesehatan server secara real-time untuk menempatkan aplikasi Anda di node paling optimal.
-                </p>
-              </div>
-              <FeatureArtwork variant="scheduler" />
+            <!-- Vertical Stem Connector: Root -> Hub (z-20 so donut dots sit cleanly on top of card borders) -->
+            <div class="relative z-20 flex flex-col items-center h-8" aria-hidden="true">
+              <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#7C3AED] -mt-[4.5px]"></span>
+              <span class="w-[1.5px] flex-1 bg-[#7C3AED]/60"></span>
+              <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#22D3EE] -mb-[4.5px]"></span>
             </div>
-          </div>
 
-          <div class="feature-card eco-card-v2 p-7">
-            <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Keamanan Rahasia &amp; Env Vars</h3>
-                <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Variabel konfigurasi dan API key terenkripsi aman per project, sehingga data sensitif tidak pernah bocor ke publik maupun log.
-                </p>
-              </div>
-              <FeatureArtwork variant="security" />
-            </div>
-          </div>
+            <!-- 2. Center Hub Node + Right Satellite Note (Grid keeps Hub dead-center at 50% with zero overflow) -->
+            <div class="relative w-full flex flex-col lg:grid lg:grid-cols-[1fr_auto_1fr] items-center gap-4 lg:gap-0">
+              <div class="hidden lg:block" aria-hidden="true"></div>
 
-          <div class="feature-card eco-card-v2 p-7">
-            <div class="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div class="space-y-2 max-w-sm">
-                <h3 class="text-xl font-extrabold text-neutral-dark">Domain &amp; SSL Otomatis</h3>
-                <p class="text-sm text-neutral-secondary leading-relaxed">
-                  Setiap project langsung mendapat URL siap pakai (<code>nama-app.starship.id</code>) atau custom domain milikmu sendiri lengkap dengan SSL gratis.
-                </p>
+              <!-- Center Hub Card: Git Push Auto-Deploy -->
+              <div class="reveal-item eco-node-card w-full max-w-[390px] xl:max-w-[420px] rounded-2xl bg-white border border-[#DDD6FE] p-5 sm:p-6 shadow-md relative z-10" style="--stagger: 1;">
+                <div class="flex items-start justify-between gap-4">
+                  <div class="space-y-1.5 min-w-0">
+                    <div class="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#7C3AED]">
+                      <span class="material-symbols-outlined text-[15px]" aria-hidden="true">commit</span>
+                      <span>Pipeline Utama</span>
+                    </div>
+                    <h3 class="text-lg font-extrabold text-neutral-dark">Git Push Auto-Deploy</h3>
+                    <p class="text-xs sm:text-[13px] text-neutral-secondary leading-relaxed">
+                      Setiap push ke GitHub otomatis memicu build versi terbaru secara instan, lengkap dengan kontrol batalkan build kapan saja.
+                    </p>
+                  </div>
+                  <div class="hidden sm:block scale-90 origin-top-right flex-shrink-0">
+                    <FeatureArtwork variant="git" />
+                  </div>
+                </div>
+
+                <div class="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 uppercase tracking-wide">
+                    Tech-Stack
+                  </span>
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="GitHub">
+                      <FrameworkBadge stack="github" size={14} />
+                    </span>
+                    <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Next.js">
+                      <FrameworkBadge stack="nextjs" size={14} />
+                    </span>
+                    <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Vite">
+                      <FrameworkBadge stack="vite" size={14} />
+                    </span>
+                    <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Svelte">
+                      <FrameworkBadge stack="svelte" size={14} />
+                    </span>
+                    <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Go">
+                      <FrameworkBadge stack="golang" size={14} />
+                    </span>
+                  </div>
+                </div>
               </div>
-              <FeatureArtwork variant="routing" />
+
+              <!-- Horizontal Connector + Right Satellite Card (Desktop side branch) -->
+              <div class="reveal-item relative z-20 flex items-center justify-center lg:justify-start" style="--stagger: 2;">
+                <div class="hidden lg:flex items-center w-5 xl:w-9" aria-hidden="true">
+                  <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#22D3EE] -ml-[4.5px] flex-shrink-0"></span>
+                  <span class="h-[1.5px] flex-1 bg-[#22D3EE]/70"></span>
+                </div>
+                <div class="eco-node-pill inline-flex items-center gap-2.5 px-3 xl:px-4 py-2.5 rounded-2xl bg-white border border-[#DDD6FE] shadow-sm text-xs">
+                  <span class="w-6 h-6 rounded-lg bg-[#22D3EE]/15 text-[#0891B2] flex items-center justify-center flex-shrink-0">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">sync</span>
+                  </span>
+                  <div class="text-left">
+                    <div class="font-bold text-neutral-dark whitespace-nowrap">Env &amp; DB Sync</div>
+                    <div class="text-[11px] font-mono text-neutral-secondary whitespace-nowrap">Auto-inject <span class="text-[#7C3AED]">DB_*</span></div>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
+
+            <!-- 3. Split Branch Connectors (Mathematically locked to 50% Hub & exact column centers) -->
+            <div class="hidden lg:block w-full max-w-5xl h-[76px] relative z-20" aria-hidden="true">
+              <!-- Center anchor donut dot on Hub bottom border (50%) -->
+              <span class="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 w-[9px] h-[9px] rounded-full bg-white border-2 border-[#7C3AED] z-30"></span>
+
+              <!-- Right solid curved connector: Hub center (50%) -> exact center of Runtime & Compute pill (calc(25% - 12px) from right) -->
+              <svg
+                viewBox="0 0 240 76"
+                preserveAspectRatio="none"
+                class="absolute left-1/2 right-[calc(25%-12px)] top-0 w-[calc(25%+12px)] h-full overflow-visible pointer-events-none"
+                fill="none"
+              >
+                <path
+                  d="M0 0 L0 26 C0 38, 12 40, 28 40 L212 40 C228 40, 240 46, 240 60 L240 76"
+                  stroke="#0891B2"
+                  stroke-opacity="0.6"
+                  stroke-width="1.75"
+                  vector-effect="non-scaling-stroke"
+                  stroke-linecap="round"
+                />
+              </svg>
+
+              <!-- Left dashed S-curve branching off the vertical stem -> exact center of Left Column -->
+              <svg
+                viewBox="0 0 240 64"
+                preserveAspectRatio="none"
+                class="absolute left-[calc(25%-12px)] right-1/2 top-0 w-[calc(25%+12px)] h-[64px] overflow-visible pointer-events-none"
+                fill="none"
+              >
+                <path
+                  d="M240 14 C236 34, 196 40, 152 25 S0 20, 0 63"
+                  class="eco-dash-flow"
+                  stroke="#7C3AED"
+                  stroke-opacity="0.72"
+                  stroke-width="1.75"
+                  vector-effect="non-scaling-stroke"
+                  stroke-dasharray="5 6"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <!-- Crisp non-stretched chevron arrowhead centered at exact Left Column center -->
+              <svg
+                width="14"
+                height="10"
+                viewBox="0 0 14 10"
+                class="absolute left-[calc(25%-12px)] top-[56px] -translate-x-1/2 pointer-events-none"
+                fill="none"
+              >
+                <path
+                  d="M2.5 1.5 L7 8.5 L11.5 1.5"
+                  stroke="#7C3AED"
+                  stroke-opacity="0.85"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </div>
+            <div class="lg:hidden flex flex-col items-center h-6" aria-hidden="true">
+              <span class="w-[1.5px] flex-1 bg-[#7C3AED]/45"></span>
+            </div>
+
+            <!-- 4. Two Lower Branches -->
+            <div class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-start" use:revealOnScroll={{ threshold: 0.06 }}>
+              <!-- Left Branch: Staggered Stacked Cards (Keamanan Rahasia + Domain & SSL) -->
+              <div class="flex flex-col items-center">
+                <div class="w-full max-w-md space-y-4 lg:space-y-0">
+                  <!-- Upper-left card: Keamanan Rahasia & Env Vars -->
+                  <div class="reveal-item eco-node-card eco-tilt-left rounded-2xl bg-white border border-[#DDD6FE] p-5 lg:pb-7 shadow-md lg:mr-6" style="--stagger: 0;">
+                    <div class="flex items-start justify-between gap-4">
+                      <div class="space-y-1.5 min-w-0">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDF2F8] border border-[#EC4899]/35 text-[10px] font-bold text-[#EC4899]">
+                          Secrets Vault
+                        </span>
+                        <h3 class="text-base font-extrabold text-neutral-dark">Keamanan Rahasia &amp; Env Vars</h3>
+                        <p class="text-xs text-neutral-secondary leading-relaxed">
+                          Variabel konfigurasi dan API key terenkripsi aman per project, sehingga data sensitif tidak pernah bocor ke publik maupun log.
+                        </p>
+                      </div>
+                      <div class="flex-shrink-0 scale-75 origin-top-right -mr-2 -mt-1">
+                        <FeatureArtwork variant="security" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Lower-right staggered overlapping card: Domain & SSL Otomatis -->
+                  <div class="reveal-item eco-node-card eco-tilt-right rounded-2xl bg-white border border-[#22D3EE]/55 p-5 shadow-lg lg:ml-8 lg:-mt-2 relative z-10" style="--stagger: 2;">
+                    <div class="flex items-start justify-between gap-4">
+                      <div class="space-y-1.5 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFEFF] border border-[#22D3EE]/40 text-[10px] font-bold text-[#0891B2]">
+                            Edge &amp; TLS
+                          </span>
+                          <span class="font-mono text-[10px] text-emerald-700 font-semibold">HTTPS Aktif</span>
+                        </div>
+                        <h3 class="text-base font-extrabold text-neutral-dark">Domain &amp; SSL Otomatis</h3>
+                        <p class="text-xs text-neutral-secondary leading-relaxed">
+                          Setiap project langsung mendapat URL siap pakai (<code class="font-mono text-[#7C3AED]">nama-app.starship.id</code>) atau custom domain milikmu lengkap dengan SSL gratis.
+                        </p>
+                      </div>
+                      <div class="flex-shrink-0 scale-75 origin-top-right -mr-2 -mt-1">
+                        <FeatureArtwork variant="routing" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Branch: Category Chip + Connected Vertical Cards (Scheduler + Cluster Node) -->
+              <div class="flex flex-col items-center">
+                <!-- Category Pill ("Assigned Roles" equivalent) -->
+                <div class="reveal-item inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white border border-[#DDD6FE] shadow-sm text-[11px] font-bold text-neutral-dark" style="--stagger: 0;">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#22D3EE]" aria-hidden="true"></span>
+                  <span>Runtime &amp; Compute</span>
+                </div>
+
+                <div class="relative z-20 flex flex-col items-center h-5" aria-hidden="true">
+                  <span class="w-[1.5px] flex-1 bg-[#0891B2]/55"></span>
+                  <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#0891B2] -mb-[4.5px]"></span>
+                </div>
+
+                <!-- Card: Penjadwalan Server Pintar -->
+                <div class="reveal-item eco-node-card relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#DDD6FE] p-5 shadow-md" style="--stagger: 1;">
+                  <div class="flex items-start justify-between gap-4">
+                    <div class="space-y-1.5 min-w-0">
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0A0A12] text-[10px] font-bold text-[#22D3EE]">
+                        Auto Scheduler
+                      </span>
+                      <h3 class="text-base font-extrabold text-neutral-dark">Penjadwalan Server Pintar</h3>
+                      <p class="text-xs text-neutral-secondary leading-relaxed">
+                        Memantau beban CPU, memori, dan kesehatan server secara real-time untuk menempatkan aplikasi Anda di node paling optimal.
+                      </p>
+                    </div>
+                    <div class="flex-shrink-0 scale-75 origin-top-right -mr-2 -mt-1">
+                      <FeatureArtwork variant="scheduler" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Vertical Connector to Bottom Node (z-20 so donut dots sit cleanly on top of borders) -->
+                <div class="relative z-20 flex flex-col items-center h-6" aria-hidden="true">
+                  <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#7C3AED] -mt-[4.5px]"></span>
+                  <span class="w-[1.5px] flex-1 bg-[#7C3AED]/45"></span>
+                  <span class="w-[9px] h-[9px] rounded-full bg-white border-2 border-[#7C3AED] -mb-[4.5px]"></span>
+                </div>
+
+                <!-- Bottom Linked Node: Database & KVM Cluster -->
+                <div class="reveal-item eco-node-card relative z-10 w-full max-w-md rounded-2xl bg-white border border-[#DDD6FE] p-4 shadow-sm" style="--stagger: 3;">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-9 h-9 rounded-xl bg-[#7C3AED]/12 text-[#7C3AED] flex items-center justify-center flex-shrink-0">
+                        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dns</span>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="text-sm font-extrabold text-neutral-dark truncate">Managed DB &amp; KVM Node</div>
+                        <div class="text-[11px] text-neutral-secondary truncate">PostgreSQL 16 • MySQL 8.0 • Cloud VPS</div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                      <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Debian 13">
+                        <FrameworkBadge stack="debian" size={14} />
+                      </span>
+                      <span class="w-7 h-7 rounded-lg bg-[#0A0A12]/5 border border-slate-200 flex items-center justify-center" title="Ubuntu 24.04">
+                        <FrameworkBadge stack="ubuntu" size={14} />
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
         </div>
       </div>
     </section>
 
-    <!-- PRICING (Paket StarShip: Pemula, Menengah, VPS) -->
-    <section id="harga" class="section-pricing relative pt-28 pb-14 lg:pt-32 lg:pb-20">
+    <!-- PRICING (Paket StarShip: Pemula, Menengah, VPS + Micro-Crosshair Pattern) -->
+    <section id="harga" class="section-pricing relative pt-16 pb-14 lg:pt-20 lg:pb-20 overflow-hidden">
+      <div class="section-crosshair-overlay" aria-hidden="true"></div>
       <div class="relative z-10 max-w-6xl mx-auto px-6 lg:px-10">
-        <div class="text-center max-w-2xl mx-auto">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
+        <div class="text-center max-w-2xl mx-auto" use:revealOnScroll>
+          <h2 class="reveal-item text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight" style="--stagger: 0;">
             Paket Shared Hosting &amp; Cloud VPS StarShip
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary">
+          <p class="reveal-item mt-3 text-base text-neutral-secondary" style="--stagger: 1;">
             Mulai dari Rp 20.000/bulan untuk UMKM &amp; pelajar hingga Cloud VPS KVM dengan sistem bayar fleksibel per jam.
           </p>
         </div>
 
-        <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-          {#each starshipStore.hostingPackages as pkg (pkg.id)}
+        <div class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch" use:revealOnScroll={{ threshold: 0.06 }}>
+          {#each starshipStore.hostingPackages as pkg, idx (pkg.id)}
             <div
-              class="pricing-card h-full rounded-3xl bg-white p-7 flex flex-col {pkg.popular
+              class="reveal-item pricing-card h-full rounded-3xl bg-white p-7 flex flex-col {pkg.popular
                 ? 'border-2 border-brand-red shadow-card'
                 : 'border border-neutral-border shadow-subtle'}"
+              style="--stagger: {idx};"
             >
               <div class="flex items-start justify-between gap-2 min-h-[3.25rem]">
                 <h3 class="text-lg font-extrabold text-neutral-dark leading-snug">{pkg.name}</h3>
                 <div class="flex flex-wrap items-center justify-end gap-1.5 flex-shrink-0">
                   {#if pkg.popular}
-                    <span class="px-2.5 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider">
+                    <span class="px-2.5 py-0.5 rounded-full bg-[#EC4899] text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
                       Populer
                     </span>
                   {/if}
@@ -750,14 +1273,14 @@
 
         <!-- Paket Cloud VPS (KVM) -->
         <div id="vps-plans" class="vps-subsection mt-16 pt-12 scroll-mt-24">
-          <div class="text-center max-w-2xl mx-auto">
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
+          <div class="text-center max-w-2xl mx-auto" use:revealOnScroll>
+            <h2 class="reveal-item text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight" style="--stagger: 0;">
               Butuh Resource Lebih Besar? Pilih Paket Cloud VPS
             </h2>
-            <p class="mt-2.5 text-sm sm:text-base text-neutral-secondary">
+            <p class="reveal-item mt-2.5 text-sm sm:text-base text-neutral-secondary" style="--stagger: 1;">
               VM KVM siap pakai dengan pilihan Debian 13 &amp; Ubuntu 24.04, akses root SSH key, dan aktivasi otomatis dalam hitungan menit.
             </p>
-            <div class="mt-4 inline-flex flex-wrap items-center justify-center gap-2.5 text-xs font-semibold text-neutral-dark">
+            <div class="reveal-item mt-4 inline-flex flex-wrap items-center justify-center gap-2.5 text-xs font-semibold text-neutral-dark" style="--stagger: 2;">
               <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-border shadow-subtle">
                 <FrameworkBadge stack="debian" size={14} /> Debian 13
               </span>
@@ -767,17 +1290,18 @@
             </div>
           </div>
 
-          <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
-            {#each sortedVpsPlans as vps (vps.id)}
+          <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch" use:revealOnScroll={{ threshold: 0.06 }}>
+            {#each sortedVpsPlans as vps, idx (vps.id)}
               <div
-                class="h-full rounded-3xl bg-white p-6 flex flex-col {vps.popular
+                class="reveal-item pricing-card h-full rounded-3xl bg-white p-6 flex flex-col {vps.popular
                   ? 'border-2 border-brand-red shadow-card'
                   : 'border border-neutral-border shadow-subtle'}"
+                style="--stagger: {idx};"
               >
                 <div class="flex items-start justify-between gap-2 min-h-[2rem]">
                   <h3 class="text-base font-extrabold text-neutral-dark leading-snug">{vps.name}</h3>
                   {#if vps.popular}
-                    <span class="px-2.5 py-0.5 rounded-full bg-brand-red text-white text-[10px] font-bold uppercase tracking-wider flex-shrink-0">
+                    <span class="px-2.5 py-0.5 rounded-full bg-[#EC4899] text-white text-[10px] font-bold uppercase tracking-wider flex-shrink-0 shadow-sm">
                       Terlaris
                     </span>
                   {/if}
@@ -829,24 +1353,26 @@
       </div>
     </section>
 
-    <!-- FAQ -->
-    <section id="faq" class="section-faq relative pt-28 pb-16 lg:pt-32 lg:pb-24">
+    <!-- FAQ (Ruled Technical Lines) -->
+    <section id="faq" class="section-faq relative pt-28 pb-12 lg:pt-32 lg:pb-16 overflow-hidden">
+      <div class="section-rules-overlay" aria-hidden="true"></div>
       <div class="relative z-10 max-w-3xl mx-auto px-6 lg:px-10">
-        <div class="text-center mb-10">
-          <h2 class="text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight">
+        <div class="text-center mb-10" use:revealOnScroll>
+          <h2 class="reveal-item text-3xl sm:text-4xl font-extrabold text-neutral-dark tracking-tight" style="--stagger: 0;">
             Pertanyaan yang Sering Diajukan
           </h2>
-          <p class="mt-3 text-base text-neutral-secondary">
+          <p class="reveal-item mt-3 text-base text-neutral-secondary" style="--stagger: 1;">
             Jawaban cepat seputar alur deploy, framework, dan keamanan environment di StarShip.
           </p>
         </div>
 
-        <div class="space-y-3.5">
+        <div class="space-y-3.5" use:revealOnScroll={{ threshold: 0.06 }}>
           {#each faqs as item, idx (item.q)}
               <div
-              class="faq-item rounded-2xl border transition-colors {openFaq === idx
+              class="reveal-item faq-item rounded-2xl border {openFaq === idx
                 ? 'border-brand-red bg-white shadow-subtle'
                 : 'border-neutral-border bg-white/75 hover:bg-white'}"
+              style="--stagger: {idx};"
             >
               <button
                 type="button"
@@ -876,13 +1402,61 @@
         </div>
       </div>
     </section>
+    </div>
 
   </main>
 
-  <footer class="section-footer w-full bg-[#0E0B1A] text-[#F1F0FF] pt-14 pb-8 px-6 sm:px-8 md:px-14 overflow-hidden">
-    <div class="mx-auto max-w-[1200px]">
+  <footer class="section-footer w-full bg-[#0A0A12] text-[#F1F0FF] overflow-hidden">
+    <!-- Top Full-Bleed Cutout Wordmark (STARSHIP curtain-rise reveal on scroll) -->
+    <div
+      class="footer-cutout-wrap w-full bg-[#F8FAFC] leading-none select-none overflow-hidden"
+      aria-hidden="true"
+      use:revealOnScroll={{ threshold: 0.1 }}
+    >
+      <svg
+        viewBox="0 0 1200 165"
+        class="footer-cutout-svg w-full h-auto block -mb-[1.5px]"
+        fill="#0A0A12"
+      >
+        <!-- S (boxy chamfered block matching logonavbar.png) -->
+        <path
+          d="M18 0 H126 L144 18 V46 H106 V34 H38 V66 H126 L144 84 V147 L126 165 H18 L0 147 V119 H38 V131 H106 V100 H18 L0 82 V18 L18 0 Z"
+        />
+        <!-- T -->
+        <path d="M164 0 H310 V35 H257 V165 H217 V35 H164 V0 Z" />
+        <!-- A (boxy chamfered) -->
+        <path
+          fill-rule="evenodd"
+          clip-rule="evenodd"
+          d="M346 0 H456 L474 18 V165 H435 V112 H367 V165 H328 V18 L346 0 Z M367 34 V78 H435 V34 H367 Z"
+        />
+        <!-- R (boxy chamfered) -->
+        <path
+          fill-rule="evenodd"
+          clip-rule="evenodd"
+          d="M494 0 H622 L640 18 V76 L620 94 L641 165 H599 L579 96 H534 V165 H494 V0 Z M534 34 V64 H601 V34 H534 Z"
+        />
+        <!-- S -->
+        <path
+          transform="translate(660 0)"
+          d="M18 0 H126 L144 18 V46 H106 V34 H38 V66 H126 L144 84 V147 L126 165 H18 L0 147 V119 H38 V131 H106 V100 H18 L0 82 V18 L18 0 Z"
+        />
+        <!-- H -->
+        <path d="M824 0 H864 V65 H930 V0 H970 V165 H930 V100 H864 V165 H824 V0 Z" />
+        <!-- I -->
+        <path d="M992 0 H1034 V165 H992 V0 Z" />
+        <!-- P (boxy chamfered) -->
+        <path
+          fill-rule="evenodd"
+          clip-rule="evenodd"
+          d="M1056 0 H1182 L1200 18 V84 L1182 102 H1096 V165 H1056 V0 Z M1096 34 V68 H1161 V34 H1096 Z"
+        />
+      </svg>
+    </div>
+
+    <div class="mx-auto max-w-[1200px] pt-12 pb-8 px-6 sm:px-8 md:px-14" use:revealOnScroll={{ threshold: 0.08 }}>
       <!-- Top Row: 3-Column Editorial Grid -->
-      <div class="grid grid-cols-1 gap-12 md:grid-cols-3 items-start">
+      <div class="reveal-item grid grid-cols-1 gap-12 md:grid-cols-3 items-start" style="--stagger: 0;">
         <!-- Left Column: Navigation Links -->
         <nav aria-label="Footer Navigasi" class="flex flex-col space-y-2.5 text-[14.5px] font-medium">
           <a href="#top" class="text-[#9D96B8] hover:text-white transition-colors w-fit">Beranda</a>
@@ -979,8 +1553,8 @@
         </div>
       </div>
 
-      <!-- Middle Bar: Copyright & Legal Links -->
-      <div class="mt-16 pt-6 border-t border-[#2A2442] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#9D96B8]">
+      <!-- Bottom Bar: Copyright & Legal Links -->
+      <div class="reveal-item mt-12 pt-6 border-t border-[#2A2442] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[13px] text-[#9D96B8]" style="--stagger: 1;">
         <p>&copy; 2026 StarShip Cloud Hosting. Seluruh hak cipta dilindungi.</p>
         <div class="flex items-center gap-6">
           <button type="button" onclick={() => (activeInfoModal = 'terms')} class="hover:text-white transition-colors cursor-pointer">
@@ -989,33 +1563,6 @@
           <button type="button" onclick={() => (activeInfoModal = 'privacy')} class="hover:text-white transition-colors cursor-pointer">
             Kebijakan Privasi
           </button>
-        </div>
-      </div>
-
-      <!-- Bottom Giant Display Brand Lockup (Full-width balanced left to right) -->
-      <div class="mt-12 flex items-center justify-between gap-[2.8cqw] select-none" style="container-type: inline-size;">
-        <!-- Gaya B: Purple Folded Emblem + Web's Exact Starship Rocket -->
-        <div class="shrink-0">
-          <svg class="w-[14.5cqw] h-[14.5cqw]" viewBox="0 0 180 180" fill="none" aria-hidden="true">
-            <path d="M0 0H108C147.765 0 180 32.2355 180 72V180H0V0Z" fill="#7C3AED" />
-            <g transform="translate(86 92) rotate(40) scale(6.4) translate(-16 -16)">
-              <path d="M12.1 15.2L8.2 20.1L13 19.4Z" fill="#22D3EE" />
-              <path d="M19.9 15.2L23.8 20.1L19 19.4Z" fill="#22D3EE" />
-              <path
-                d="M16 4.8C16 4.8 20.3 9.4 20.3 15.2C20.3 17.7 19.4 19.5 18.4 20.8H13.6C12.6 19.5 11.7 17.7 11.7 15.2C11.7 9.4 16 4.8 16 4.8Z"
-                fill="#FFFFFF"
-              />
-              <circle cx="16" cy="13.1" r="2.2" fill="#7C3AED" />
-              <path d="M14.2 21.4H17.8L16 26.5Z" fill="#22D3EE" />
-            </g>
-          </svg>
-        </div>
-
-        <!-- Giant Wordmark -->
-        <div class="flex-1 min-w-0 flex justify-end">
-          <span class="block font-extrabold tracking-[-0.045em] leading-[0.84] text-white whitespace-nowrap" style="font-size: 17.6cqw;">
-            StarShip<span class="text-[#7C3AED]">.</span>
-          </span>
         </div>
       </div>
     </div>
@@ -1102,7 +1649,7 @@
   .hero-orbit-third {
     top: 1rem;
     width: min(130vw, 92rem);
-    border-color: rgba(236, 72, 153, 0.18);
+    border-color: rgba(236, 72, 153, 0.28);
   }
 
   .hero-icon-stage {
@@ -1150,10 +1697,17 @@
     transition: opacity 0.16s ease-out;
   }
 
+  .section-features {
+    background-color: #f8fafc;
+    background-image: radial-gradient(circle, rgba(124, 58, 237, 0.17) 1.25px, transparent 1.25px);
+    background-size: 22px 22px;
+  }
+
   .section-features::before {
     position: absolute;
     top: 0;
     left: 0;
+    z-index: 1;
     width: 100%;
     height: 5.5rem;
     border-radius: 0 0 50% 50%;
@@ -1162,20 +1716,58 @@
     pointer-events: none;
   }
 
-  .section-features {
-    background-color: #f8fafc;
-  }
-
-  .section-pricing::before {
+  .section-features::after {
     position: absolute;
-    top: 0;
+    bottom: -1px;
     left: 0;
+    z-index: 1;
     width: 100%;
     height: 4.5rem;
-    background-color: #f8fafc;
-    clip-path: polygon(0 0, 100% 0, 100% 35%, 0 100%);
+    background-color: #f1f0ff;
+    clip-path: polygon(100% 35%, 100% 100%, 0 100%);
     content: '';
     pointer-events: none;
+  }
+
+  .section-workflow {
+    background-color: #f1f0ff;
+  }
+
+  .section-grid-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(124, 58, 237, 0.065) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(124, 58, 237, 0.065) 1px, transparent 1px);
+    background-size: 36px 36px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 84%, transparent 100%);
+  }
+
+  .section-crosshair-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44' fill='none'%3E%3Cpath d='M22 18V26M18 22H26' stroke='%237C3AED' stroke-opacity='0.14' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 44px 44px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 88%, transparent 100%);
+  }
+
+  .section-rules-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 39px,
+      rgba(10, 10, 18, 0.045) 39px,
+      rgba(10, 10, 18, 0.045) 40px
+    );
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
   }
 
   .section-pricing {
@@ -1186,6 +1778,7 @@
     position: absolute;
     top: 0;
     left: 0;
+    z-index: 1;
     width: 100%;
     height: 4.5rem;
     background-color: #f1f0ff;
@@ -1198,13 +1791,165 @@
     background-color: #f8fafc;
   }
 
-  .workflow-card {
+  .workflow-slot {
     position: relative;
-    border-top: 3px solid rgba(34, 211, 238, 0.85);
   }
 
-  .feature-card {
-    min-width: 0;
+  .workflow-slot-num {
+    position: relative;
+    z-index: 0;
+    font-size: clamp(4.75rem, 7vw, 6.25rem);
+    text-shadow: 0 2px 0 rgba(10, 10, 18, 0.08);
+    transform: translateY(20%) scale(1);
+    clip-path: inset(-45% -25% 20% -25%);
+    will-change: transform, clip-path;
+  }
+
+  .workflow-slot-num--enter {
+    animation: workflowSlotPopFront 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .workflow-slot-num--leave {
+    animation: workflowSlotTuckBack 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes workflowSlotPopFront {
+    0% {
+      transform: translateY(20%) scale(1);
+      clip-path: inset(-45% -25% 20% -25%);
+      z-index: 0;
+      filter: drop-shadow(0 0 0 rgba(10, 10, 18, 0));
+    }
+    42% {
+      transform: translateY(-16%) scale(1.03);
+      clip-path: inset(-45% -25% 0% -25%);
+      z-index: 0;
+      filter: drop-shadow(0 6px 10px rgba(10, 10, 18, 0.12));
+    }
+    46% {
+      transform: translateY(-17%) scale(1.04);
+      clip-path: inset(-45% -25% -40% -25%);
+      z-index: 20;
+      filter: drop-shadow(0 10px 16px rgba(10, 10, 18, 0.18));
+    }
+    100% {
+      transform: translateY(6%) scale(1.08);
+      clip-path: inset(-45% -25% -40% -25%);
+      z-index: 20;
+      filter: drop-shadow(0 14px 22px rgba(10, 10, 18, 0.22));
+    }
+  }
+
+  @keyframes workflowSlotTuckBack {
+    0% {
+      transform: translateY(6%) scale(1.08);
+      clip-path: inset(-45% -25% -40% -25%);
+      z-index: 20;
+      filter: drop-shadow(0 14px 22px rgba(10, 10, 18, 0.22));
+    }
+    48% {
+      transform: translateY(-14%) scale(1.03);
+      clip-path: inset(-45% -25% 0% -25%);
+      z-index: 20;
+      filter: drop-shadow(0 8px 14px rgba(10, 10, 18, 0.14));
+    }
+    52% {
+      transform: translateY(-14%) scale(1.03);
+      clip-path: inset(-45% -25% 0% -25%);
+      z-index: 0;
+      filter: drop-shadow(0 6px 10px rgba(10, 10, 18, 0.1));
+    }
+    100% {
+      transform: translateY(20%) scale(1);
+      clip-path: inset(-45% -25% 20% -25%);
+      z-index: 0;
+      filter: drop-shadow(0 0 0 rgba(10, 10, 18, 0));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .workflow-slot-num--enter,
+    .workflow-slot-num--leave {
+      animation: none;
+    }
+
+    .workflow-slot-num--enter {
+      transform: translateY(6%) scale(1.04);
+      clip-path: inset(-45% -25% -40% -25%);
+      z-index: 20;
+      filter: drop-shadow(0 10px 16px rgba(10, 10, 18, 0.18));
+    }
+  }
+
+  .workflow-slot-body {
+    position: relative;
+    z-index: 10;
+    background-color: transparent;
+  }
+
+  .workflow-slot-body::before {
+    content: '';
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    width: min(76%, 12.5rem);
+    height: 12px;
+    transform: translateX(-50%);
+    background: radial-gradient(
+      ellipse at 50% 100%,
+      rgba(10, 10, 18, 0.24) 0%,
+      rgba(10, 10, 18, 0.08) 48%,
+      transparent 76%
+    );
+    pointer-events: none;
+  }
+
+  .workflow-slot-body::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: min(78%, 13rem);
+    height: 1.5px;
+    transform: translateX(-50%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(10, 10, 18, 0.14) 22%,
+      rgba(10, 10, 18, 0.14) 78%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  .eco-node-card {
+    transition:
+      transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.28s ease;
+  }
+
+  .eco-node-card:hover {
+    transform: translateY(-3px);
+    border-color: #22d3ee;
+    box-shadow:
+      0 20px 40px -14px rgba(124, 58, 237, 0.18),
+      0 6px 14px -4px rgba(34, 211, 238, 0.16);
+  }
+
+  @media (min-width: 1024px) {
+    .eco-tilt-left {
+      transform: rotate(-1.5deg);
+    }
+
+    .eco-tilt-right {
+      transform: rotate(1deg);
+    }
+
+    .eco-tilt-left:hover,
+    .eco-tilt-right:hover {
+      transform: translateY(-3px) rotate(0deg);
+    }
   }
 
   .pricing-card {
@@ -1228,21 +1973,95 @@
     transition: color 0.2s ease;
   }
 
-  @media (min-width: 768px) {
-    .feature-card:nth-child(1),
-    .feature-card:nth-child(4) {
-      grid-column: span 7 / span 7;
-    }
+  /* ===== Scroll-Triggered Repeatable Reveals (finguard-style motion) ===== */
+  .reveal-item {
+    opacity: 0;
+    translate: 0 26px;
+    transition:
+      opacity 160ms ease 0ms,
+      translate 160ms ease 0ms,
+      transform 260ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
+      box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
+      border-color 220ms ease 0ms,
+      background-color 200ms ease 0ms;
+    will-change: opacity, translate;
+  }
 
-    .feature-card:nth-child(2),
-    .feature-card:nth-child(3) {
-      grid-column: span 5 / span 5;
+  :global(.is-revealed) .reveal-item {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 560ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--stagger, 0) * 85ms),
+      translate 620ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--stagger, 0) * 85ms),
+      transform 260ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
+      box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
+      border-color 220ms ease 0ms,
+      background-color 200ms ease 0ms;
+  }
+
+  .hero-mockup-parallax {
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .footer-cutout-svg {
+    transform: translate3d(0, 102%, 0);
+    opacity: 0.15;
+    transition:
+      transform 180ms ease,
+      opacity 180ms ease;
+    will-change: transform, opacity;
+  }
+
+  :global(.footer-cutout-wrap.is-revealed) .footer-cutout-svg {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition:
+      transform 760ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 300ms ease;
+  }
+
+  .eco-dash-flow {
+    animation: ecoDashFlow 1.3s linear infinite;
+  }
+
+  .thread-rocket {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  @keyframes ecoDashFlow {
+    from {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: -22;
     }
   }
 
-  @media (max-width: 640px) {
-    .feature-card {
-      grid-column: span 1 / span 1;
+  @media (prefers-reduced-motion: reduce) {
+    .reveal-item {
+      opacity: 1;
+      translate: none;
+      transition: none;
+    }
+
+    .footer-cutout-svg {
+      transform: none;
+      opacity: 1;
+      transition: none;
+    }
+
+    .eco-dash-flow {
+      animation: none;
+    }
+
+    .hero-mockup-parallax {
+      transform: none !important;
+      transition: none;
+    }
+
+    .thread-rocket {
+      transition: none;
     }
   }
 
