@@ -1,0 +1,80 @@
+name: Deploy FE
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# satu deploy pada satu waktu, jangan saling membatalkan di tengah rsync
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Build
+        run: npm run build
+        env:
+          # dibaca saat build (import.meta.env), jadi harus ada di sini
+          VITE_CONTROL_PLANE_URL: ${{ vars.VITE_CONTROL_PLANE_URL }}
+
+      - name: Siapkan SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Upload rilis
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          rsync -az --delete -e "ssh -o StrictHostKeyChecking=yes" \
+            dist/ "$USER@$HOST:/var/www/starshipfe/releases/${GITHUB_SHA}/"
+
+      - name: Aktifkan rilis (swap symlink atomik) dan bersihkan rilis lama
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes "$USER@$HOST" "
+            set -e
+            cd /var/www/starshipfe
+            chmod -R a+rX releases/${GITHUB_SHA}
+            ln -sfn releases/${GITHUB_SHA} current.new
+            mv -Tf current.new current
+            cd releases && ls -1dt */ | tail -n +6 | xargs -r rm -rf
+          "
+
+      - name: Smoke test
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/") && [ "$code" = "200" ] && exit 0
+            sleep 3
+          done
+          echo "Smoke test gagal (HTTP $code)"; exit 1
