@@ -2,6 +2,7 @@ import type {
   APIResponse,
   AuthResponse,
   BillingOverview,
+  CreateStreamRouteInput,
   DashboardStats,
   DatabaseEngine,
   DatabaseListResult,
@@ -12,14 +13,17 @@ import type {
   HealthStatus,
   HostingPackage,
   ManagedDatabase,
+  NodeListResult,
   PlanType,
   Project,
   ProjectDomain,
   PurchaseVPSResult,
   SQLExecutionResult,
+  StreamRoute,
   TerminalResult,
   TickUsageResult,
   UpdateDatabaseInput,
+  UpdateStreamRouteInput,
   User,
   VPSAction,
   VPSInstance,
@@ -261,9 +265,11 @@ export const controlPlaneApi = {
     token: string,
     input: {
       name: string;
-      repo_url: string;
+      repo_url?: string;
       branch?: string;
       framework: string;
+      source_type?: string;
+      artifact_name?: string;
       env_vars: Record<string, string>;
     }
   ): Promise<Project> {
@@ -384,6 +390,7 @@ export const controlPlaneApi = {
     input: {
       name: string;
       engine: DatabaseEngine;
+      version?: string;
       project_id?: string;
       storage_gb?: number;
     }
@@ -393,6 +400,14 @@ export const controlPlaneApi = {
       token,
       body: input
     });
+  },
+
+  getDatabase(baseUrl: string, token: string, dbId: string): Promise<ManagedDatabase> {
+    return request<ManagedDatabase>(
+      baseUrl,
+      `/api/v1/databases/${encodeURIComponent(dbId)}`,
+      { token }
+    );
   },
 
   updateDatabase(
@@ -568,8 +583,10 @@ export const controlPlaneApi = {
     );
   },
 
-  listNodes(baseUrl: string): Promise<WorkerNode[]> {
-    return request<WorkerNode[]>(baseUrl, '/api/v1/nodes');
+  async listNodes(baseUrl: string): Promise<WorkerNode[]> {
+    const res = await request<NodeListResult | WorkerNode[]>(baseUrl, '/api/v1/nodes');
+    if (Array.isArray(res)) return res;
+    return Array.isArray(res?.nodes) ? res.nodes : [];
   },
 
   getNode(baseUrl: string, nodeId: string): Promise<WorkerNode> {
@@ -690,15 +707,25 @@ export const controlPlaneApi = {
     return request<VPSOrder[]>(baseUrl, '/api/v1/vps/orders', { token });
   },
 
+  getVPS(baseUrl: string, token: string, vpsId: string): Promise<VPSInstance> {
+    return request<VPSInstance>(
+      baseUrl,
+      `/api/v1/vps/${encodeURIComponent(vpsId)}`,
+      { token }
+    );
+  },
+
   purchaseVPS(
     baseUrl: string,
     token: string,
     input: {
       plan_id: string;
       name: string;
+      hostname?: string;
       template: string;
       node?: string;
       ssh_keys: string[];
+      ssh_public_key?: string;
       cloud_init_user?: string;
       ip_config?: string;
       nameserver?: string;
@@ -755,6 +782,54 @@ export const controlPlaneApi = {
     return request<VPSInstance>(
       baseUrl,
       `/api/v1/vps/${encodeURIComponent(vpsId)}`,
+      {
+        method: 'DELETE',
+        token
+      }
+    );
+  },
+
+  listStreamRoutes(baseUrl: string, token: string): Promise<StreamRoute[]> {
+    return request<StreamRoute[]>(baseUrl, '/api/v1/stream-routes', { token });
+  },
+
+  createStreamRoute(
+    baseUrl: string,
+    token: string,
+    input: CreateStreamRouteInput
+  ): Promise<StreamRoute> {
+    return request<StreamRoute>(baseUrl, '/api/v1/stream-routes', {
+      method: 'POST',
+      token,
+      body: input
+    });
+  },
+
+  updateStreamRoute(
+    baseUrl: string,
+    token: string,
+    routeId: string,
+    input: UpdateStreamRouteInput
+  ): Promise<StreamRoute> {
+    return request<StreamRoute>(
+      baseUrl,
+      `/api/v1/stream-routes/${encodeURIComponent(routeId)}`,
+      {
+        method: 'PATCH',
+        token,
+        body: input
+      }
+    );
+  },
+
+  deleteStreamRoute(
+    baseUrl: string,
+    token: string,
+    routeId: string
+  ): Promise<{ message: string }> {
+    return request<{ message: string }>(
+      baseUrl,
+      `/api/v1/stream-routes/${encodeURIComponent(routeId)}`,
       {
         method: 'DELETE',
         token

@@ -323,6 +323,7 @@ export interface Deployment {
 export interface WorkerNode {
   node_id: string;
   role: string;
+  stream?: string;
   status: NodeStatus;
   is_ready: boolean;
   port: string;
@@ -336,6 +337,52 @@ export interface WorkerNode {
   last_heartbeat: string;
   registered_at: string;
   updated_at: string;
+}
+
+export interface NodeListResult {
+  nodes: WorkerNode[];
+  total: number;
+}
+
+export type StreamProduct = 'serverless' | 'vps' | 'dbaas';
+
+export interface StreamRoute {
+  id: string;
+  product: StreamProduct;
+  node_key: string;
+  cmd_stream: string;
+  evt_stream: string;
+  dlq_stream: string;
+  worker_group: string;
+  panel_group: string;
+  is_default: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateStreamRouteInput {
+  product: StreamProduct;
+  node_key: string;
+  cmd_stream: string;
+  evt_stream: string;
+  dlq_stream: string;
+  worker_group?: string;
+  panel_group?: string;
+  is_default: boolean;
+  enabled?: boolean;
+}
+
+export interface UpdateStreamRouteInput {
+  product?: StreamProduct;
+  node_key?: string;
+  cmd_stream?: string;
+  evt_stream?: string;
+  dlq_stream?: string;
+  worker_group?: string;
+  panel_group?: string;
+  is_default?: boolean;
+  enabled?: boolean;
 }
 
 export interface Subscription {
@@ -588,9 +635,9 @@ export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
     name: 'Cloud VPS',
     tagline: 'Virtual machine terisolasi dengan akses root SSH penuh dan pilihan OS fleksibel.',
     category: 'vps',
-    price_idr: 55000,
-    hourly_rate_idr: 77,
-    monthly_cap_idr: 55000,
+    price_idr: 120000,
+    hourly_rate_idr: 167,
+    monthly_cap_idr: 120000,
     billing_cycle_hours: 720,
     ram_mb: 4096,
     cores: 4,

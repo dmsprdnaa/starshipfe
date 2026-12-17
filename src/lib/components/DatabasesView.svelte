@@ -91,6 +91,7 @@
     const res = await starshipStore.createDatabase({
       name: cleanName,
       engine,
+      version: engine === 'postgres' ? '17' : '8.0',
       project_id: projectId || undefined,
       storage_gb: Number(storageGb) || 1
     });
@@ -435,7 +436,7 @@
               : 'border-neutral-border bg-white hover:bg-neutral-subtle'}"
           >
             <div class="text-sm font-extrabold text-neutral-dark">PostgreSQL</div>
-            <div class="text-[11px] font-mono text-neutral-secondary mt-0.5">v16 • Port 5432</div>
+            <div class="text-[11px] font-mono text-neutral-secondary mt-0.5">v17 • Port 5432</div>
           </button>
 
           <button

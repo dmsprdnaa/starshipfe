@@ -1,6 +1,7 @@
 import { ApiError, controlPlaneApi, DEFAULT_CONTROL_PLANE_URL, normalizeBaseUrl } from './api';
 import type {
   BillingOverview,
+  CreateStreamRouteInput,
   DashboardStats,
   DatabaseEngine,
   DatabaseSchemaResult,
@@ -15,8 +16,10 @@ import type {
   ProjectDomain,
   PurchaseVPSResult,
   SQLExecutionResult,
+  StreamRoute,
   TerminalResult,
   UpdateDatabaseInput,
+  UpdateStreamRouteInput,
   User,
   VPSAction,
   VPSInstance,
@@ -97,6 +100,7 @@ class StarShipStore {
   deploymentsByProject = $state<Record<string, Deployment[]>>({});
   projectDomainsByProject = $state<Record<string, ProjectDomain[]>>({});
   nodes = $state<WorkerNode[]>([]);
+  streamRoutes = $state<StreamRoute[]>([]);
   billing = $state<BillingOverview | null>(null);
   hostingPackages = $state<HostingPackage[]>(DEFAULT_HOSTING_PACKAGES);
   dashboardStats = $state<DashboardStats | null>(null);
@@ -116,6 +120,7 @@ class StarShipStore {
   isLoadingRepos = $state<boolean>(false);
   isLoadingVPS = $state<boolean>(false);
   isLoadingDatabases = $state<boolean>(false);
+  isLoadingStreamRoutes = $state<boolean>(false);
   toast = $state<{ message: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
   private toastTimer: number | null = null;
@@ -236,6 +241,7 @@ class StarShipStore {
     this.walletBalance = 0;
     this.walletTransactions = [];
     this.databases = [];
+    this.streamRoutes = [];
     this.githubRepos = [];
     this.vpsInstances = [];
     this.vpsOrders = [];
@@ -326,6 +332,18 @@ class StarShipStore {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google login gagal.';
       return { ok: false, error: msg };
+    }
+  }
+
+  async refreshProfile(): Promise<User | null> {
+    if (!this.token) return null;
+    try {
+      const profile = await controlPlaneApi.getProfile(this.apiBaseUrl, this.token);
+      this.user = profile;
+      this.persistSession();
+      return profile;
+    } catch {
+      return this.user;
     }
   }
 
@@ -492,7 +510,8 @@ class StarShipStore {
         packagesRes,
         statsRes,
         walletRes,
-        dbRes
+        dbRes,
+        streamRoutesRes
       ] = await Promise.allSettled([
         controlPlaneApi.listProjects(this.apiBaseUrl, this.token),
         controlPlaneApi.listNodes(this.apiBaseUrl),
@@ -503,7 +522,8 @@ class StarShipStore {
         controlPlaneApi.listPackages(this.apiBaseUrl),
         controlPlaneApi.getDashboardStats(this.apiBaseUrl, this.token),
         controlPlaneApi.getWallet(this.apiBaseUrl, this.token),
-        controlPlaneApi.listDatabases(this.apiBaseUrl, this.token)
+        controlPlaneApi.listDatabases(this.apiBaseUrl, this.token),
+        controlPlaneApi.listStreamRoutes(this.apiBaseUrl, this.token)
       ]);
 
       if (projectsRes.status === 'fulfilled') {
@@ -550,6 +570,9 @@ class StarShipStore {
         this.databaseQuotaUsed = dbRes.value.quota_used;
         this.databaseQuotaMax = dbRes.value.quota_max;
       }
+      if (streamRoutesRes.status === 'fulfilled') {
+        this.streamRoutes = streamRoutesRes.value ?? [];
+      }
 
       if (this.projects.length > 0) {
         await Promise.allSettled(
@@ -566,6 +589,85 @@ class StarShipStore {
       this.nodes = await controlPlaneApi.listNodes(this.apiBaseUrl);
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal mengambil daftar worker node.', 'error');
+    }
+  }
+
+  async refreshNode(nodeId: string): Promise<WorkerNode | null> {
+    try {
+      const node = await controlPlaneApi.getNode(this.apiBaseUrl, nodeId);
+      const exists = this.nodes.some(
+        (n) => n.node_id === node.node_id && (n.stream ?? '') === (node.stream ?? '')
+      );
+      this.nodes = exists
+        ? this.nodes.map((n) =>
+            n.node_id === node.node_id && (n.stream ?? '') === (node.stream ?? '') ? node : n
+          )
+        : [node, ...this.nodes];
+      return node;
+    } catch {
+      return null;
+    }
+  }
+
+  async refreshStreamRoutes(): Promise<void> {
+    if (!this.token) return;
+    this.isLoadingStreamRoutes = true;
+    try {
+      this.streamRoutes = (await controlPlaneApi.listStreamRoutes(this.apiBaseUrl, this.token)) ?? [];
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal memuat daftar stream route.', 'error');
+    } finally {
+      this.isLoadingStreamRoutes = false;
+    }
+  }
+
+  async createStreamRoute(
+    input: CreateStreamRouteInput
+  ): Promise<{ route?: StreamRoute; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const route = await controlPlaneApi.createStreamRoute(this.apiBaseUrl, this.token, input);
+      await this.refreshStreamRoutes();
+      this.notify(`Stream route "${route.product}:${route.node_key}" berhasil disimpan.`, 'success');
+      return { route };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan stream route.';
+      return { error: msg };
+    }
+  }
+
+  async updateStreamRoute(
+    routeId: string,
+    input: UpdateStreamRouteInput
+  ): Promise<{ route?: StreamRoute; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    try {
+      const route = await controlPlaneApi.updateStreamRoute(
+        this.apiBaseUrl,
+        this.token,
+        routeId,
+        input
+      );
+      this.streamRoutes = this.streamRoutes.map((r) => (r.id === route.id ? route : r));
+      if (input.is_default) {
+        await this.refreshStreamRoutes();
+      }
+      this.notify(`Stream route "${route.node_key}" diperbarui.`, 'success');
+      return { route };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memperbarui stream route.';
+      return { error: msg };
+    }
+  }
+
+  async deleteStreamRoute(routeId: string): Promise<void> {
+    if (!this.token) return;
+    try {
+      await controlPlaneApi.deleteStreamRoute(this.apiBaseUrl, this.token, routeId);
+      this.streamRoutes = this.streamRoutes.filter((r) => r.id !== routeId);
+      this.notify('Stream route berhasil dihapus.', 'success');
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : 'Gagal menghapus stream route.', 'error');
     }
   }
 
@@ -639,6 +741,25 @@ class StarShipStore {
     }
   }
 
+  async refreshDeployment(deploymentId: string): Promise<Deployment | null> {
+    if (!this.token) return null;
+    try {
+      const dep = await controlPlaneApi.getDeployment(this.apiBaseUrl, this.token, deploymentId);
+      const current = this.deploymentsByProject[dep.project_id] ?? [];
+      const exists = current.some((d) => d.id === dep.id);
+      const updated = exists
+        ? current.map((d) => (d.id === dep.id ? dep : d))
+        : [dep, ...current];
+      this.deploymentsByProject = {
+        ...this.deploymentsByProject,
+        [dep.project_id]: updated
+      };
+      return dep;
+    } catch {
+      return null;
+    }
+  }
+
   private scheduleProjectPoll(projectId: string) {
     if (typeof window === 'undefined' || this.pollTimers.has(projectId)) return;
     const timerId = window.setInterval(async () => {
@@ -704,6 +825,57 @@ class StarShipStore {
     }
   }
 
+  async refreshVPSInstance(vpsId: string): Promise<VPSInstance | null> {
+    if (!this.token) return null;
+    try {
+      const vps = await controlPlaneApi.getVPS(this.apiBaseUrl, this.token, vpsId);
+      this.vpsInstances = this.vpsInstances.some((v) => v.id === vps.id)
+        ? this.vpsInstances.map((v) => (v.id === vps.id ? vps : v))
+        : [vps, ...this.vpsInstances];
+      this.syncVPSPolling();
+      return vps;
+    } catch {
+      return null;
+    }
+  }
+
+  private async pollTransitioningVPS(): Promise<void> {
+    if (!this.token) return;
+    const transitioning = this.vpsInstances.filter((v) => isVPSTransitioning(v.status));
+    if (transitioning.length === 0) {
+      this.syncVPSPolling();
+      return;
+    }
+    const results = await Promise.allSettled(
+      transitioning.map((v) => controlPlaneApi.getVPS(this.apiBaseUrl, this.token as string, v.id))
+    );
+    let anyCompleted = false;
+    const updates = new Map<string, VPSInstance>();
+    const removedIds = new Set<string>();
+    for (let i = 0; i < results.length; i++) {
+      const res = results[i];
+      const target = transitioning[i];
+      if (res.status === 'fulfilled') {
+        updates.set(res.value.id, res.value);
+        if (!isVPSTransitioning(res.value.status)) {
+          anyCompleted = true;
+        }
+      } else if (res.reason instanceof ApiError && res.reason.status === 404) {
+        removedIds.add(target.id);
+        anyCompleted = true;
+      }
+    }
+    if (updates.size > 0 || removedIds.size > 0) {
+      this.vpsInstances = this.vpsInstances
+        .filter((v) => !removedIds.has(v.id))
+        .map((v) => updates.get(v.id) ?? v);
+    }
+    this.syncVPSPolling();
+    if (anyCompleted) {
+      await this.refreshVPS();
+    }
+  }
+
   private syncVPSPolling() {
     if (typeof window === 'undefined') return;
     const needsPoll = this.vpsInstances.some((v) => isVPSTransitioning(v.status));
@@ -713,7 +885,7 @@ class StarShipStore {
           this.stopAllPollers();
           return;
         }
-        void this.refreshVPS();
+        void this.pollTransitioningVPS();
       }, 2500);
     } else if (!needsPoll && this.vpsPollTimer !== null) {
       window.clearInterval(this.vpsPollTimer);
@@ -843,6 +1015,21 @@ class StarShipStore {
     return refreshed;
   }
 
+  async refreshDatabase(dbId: string): Promise<ManagedDatabase | null> {
+    if (!this.token) return null;
+    try {
+      const db = await controlPlaneApi.getDatabase(this.apiBaseUrl, this.token, dbId);
+      const exists = this.databases.some((d) => d.id === db.id);
+      this.databases = exists
+        ? this.databases.map((d) => (d.id === db.id ? db : d))
+        : [db, ...this.databases];
+      this.syncDatabasePolling();
+      return db;
+    } catch {
+      return null;
+    }
+  }
+
   async refreshDatabases(): Promise<void> {
     if (!this.token) return;
     this.isLoadingDatabases = true;
@@ -894,6 +1081,7 @@ class StarShipStore {
   async createDatabase(input: {
     name: string;
     engine: DatabaseEngine;
+    version?: string;
     project_id?: string;
     storage_gb?: number;
   }): Promise<{ db?: ManagedDatabase; error?: string }> {

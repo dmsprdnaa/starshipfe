@@ -24,6 +24,7 @@
   import ProfileView from './ProfileView.svelte';
   import ProjectDetailView from './ProjectDetailView.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import StreamRoutesSection from './StreamRoutesSection.svelte';
   import VPSManagerView from './VPSManagerView.svelte';
 
   type NavTab =
@@ -1628,7 +1629,7 @@
             <div>
               <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Worker Nodes (Data Plane)</h1>
               <p class="text-sm text-neutral-secondary mt-1">
-                Daftar real-time dari <code class="font-mono">GET /api/v1/nodes</code> di Control Plane.
+                Inspeksi consumer Redis Streams secara real-time dari <code class="font-mono">GET /api/v1/nodes</code>.
               </p>
             </div>
             <button
@@ -1643,45 +1644,61 @@
 
           {#if starshipStore.nodes.length === 0}
             <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-2">
-              <h2 class="text-base font-extrabold text-neutral-dark">Belum ada Data Plane worker terdaftar</h2>
+              <h2 class="text-base font-extrabold text-neutral-dark">Belum ada Data Plane worker aktif</h2>
               <p class="text-sm text-neutral-secondary max-w-lg mx-auto leading-relaxed">
-                Saat kamu nanti menjalankan <code class="font-mono">data-plan</code>, worker otomatis mendaftar ke <code class="font-mono">POST /api/v1/nodes/register</code> dan telemetri CPU/RAM/disk akan tampil di sini.
+                Worker akan terdeteksi otomatis via Redis Streams (<code class="font-mono">XINFO CONSUMERS</code>) begitu service worker aktif memproses antrean.
               </p>
             </div>
           {:else}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {#each starshipStore.nodes as node (node.node_id)}
+              {#each starshipStore.nodes as node (`${node.node_id}-${node.stream ?? node.role}`)}
+                {@const heartbeatTime = node.last_heartbeat
+                  ? new Date(node.last_heartbeat).toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                      hour12: false
+                    })
+                  : '-'}
                 <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
                   <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <h2 class="text-base font-extrabold text-neutral-dark font-mono">{node.node_id}</h2>
-                      <p class="text-xs font-mono text-neutral-secondary mt-0.5">{node.url} • {node.role}</p>
+                    <div class="min-w-0">
+                      <h2 class="text-base font-extrabold text-neutral-dark font-mono truncate">{node.node_id}</h2>
+                      <p class="text-xs font-mono text-neutral-secondary mt-0.5 truncate">
+                        role: {node.role}{node.stream ? ` • ${node.stream}` : ''}
+                      </p>
                     </div>
                     <StatusBadge status={node.status} />
                   </div>
 
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">CPU</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.cpu_usage_percent.toFixed(1)}%</div>
+                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border min-w-0">
+                      <div class="text-neutral-secondary">Redis Stream</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 truncate" title={node.stream || '-'}>
+                        {node.stream || '-'}
+                      </div>
                     </div>
                     <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">RAM Free</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.memory_free_mb} MB</div>
+                      <div class="text-neutral-secondary">Kesiapan</div>
+                      <div class="font-mono font-bold mt-0.5 {node.is_ready ? 'text-emerald-700' : 'text-amber-700'}">
+                        {node.is_ready ? 'Ready' : 'Standby'}
+                      </div>
                     </div>
                     <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">Disk Free</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{Math.round(node.disk_free_mb / 1024)} GB</div>
+                      <div class="text-neutral-secondary">Pending Job</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.active_deployments ?? 0}</div>
                     </div>
                     <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">Sites Aktif</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.active_sites_count}</div>
+                      <div class="text-neutral-secondary">Last Heartbeat</div>
+                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{heartbeatTime}</div>
                     </div>
                   </div>
                 </div>
               {/each}
             </div>
           {/if}
+
+          <StreamRoutesSection />
         </div>
       {:else if activeTab === 'billing'}
         <div class="space-y-8 panel-enter">
