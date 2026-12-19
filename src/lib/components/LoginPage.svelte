@@ -15,6 +15,34 @@
   let formError = $state('');
   let isSubmitting = $state(false);
 
+  const OVERLAY_CONTENT: Record<
+    'signin' | 'signup',
+    { description: string; cardTitle: string; highlights: string[] }
+  > = {
+    signin: {
+      description:
+        'Masuk ke akunmu untuk memantau deployment, mengatur environment variable, database, dan Cloud VPS dari satu dashboard.',
+      cardTitle: 'Di dalam dashboard',
+      highlights: [
+        'Pantau status project, riwayat build, dan terminal web',
+        'Atur domain custom, SSL otomatis, dan .env terenkripsi',
+        'Kelola database serta instance Cloud VPS dalam satu panel'
+      ]
+    },
+    signup: {
+      description:
+        'Buat akun baru untuk langsung deploy aplikasi dari Git, hosting website, atau menjalankan Cloud VPS pertamamu.',
+      cardTitle: 'Yang kamu dapatkan',
+      highlights: [
+        'Hubungkan repo GitHub atau unggah arsip project langsung',
+        'Tersedia paket Shared Hosting dan Cloud VPS (KVM)',
+        'Database PostgreSQL & MySQL siap dibuat dari dashboard'
+      ]
+    }
+  };
+
+  let activeOverlay = $derived(OVERLAY_CONTENT[mode]);
+
   function switchMode(nextMode: 'signin' | 'signup') {
     if (mode === nextMode) return;
     mode = nextMode;
@@ -161,7 +189,7 @@
       </h2>
       <p class="mt-1.5 text-sm text-neutral-secondary">
         {panelMode === 'signin'
-          ? 'Autentikasi ke StarShip Control Plane menggunakan GitHub, Google, atau email.'
+          ? 'Masuk ke akun StarShip kamu menggunakan GitHub, Google, atau email.'
           : 'Daftar akun baru ke database StarShip (mulai dari paket Pemula 20rb atau kelola VPS).'}
       </p>
     </div>
@@ -363,7 +391,7 @@
         {isSubmitting
           ? 'Memproses...'
           : panelMode === 'signin'
-            ? 'Masuk ke Control Plane'
+            ? 'Masuk ke Dashboard'
             : 'Daftar & Masuk'}
       </button>
     </form>
@@ -405,26 +433,27 @@
           <span class="w-2 h-2 rounded-full bg-[#EC4899]"></span>
           <span class="w-2 h-2 rounded-full bg-[#22D3EE]"></span>
         </span>
-        <span>StarShip Control Plane</span>
+        <span>StarShip Cloud</span>
       </div>
       <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-        Kelola aplikasi dan deployment langsung lewat <span class="text-[#EC4899]">StarShip Control Plane</span>.
+        Kelola aplikasi dan deployment langsung lewat <span class="text-[#EC4899]">Dashboard StarShip</span>.
       </h1>
       <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
-        Masuk ke API lokal Go 1.27.5 Control Plane untuk menguji registrasi JWT, import repo GitHub, manajemen Project &amp; Env Vars, serta pemicu deployment.
+        {activeOverlay.description}
       </p>
 
-      <div class="rounded-2xl bg-slate-900/90 border border-[#EC4899]/30 p-4 font-mono text-xs text-slate-300 space-y-1.5">
-        <div class="flex items-center justify-between text-slate-400">
-          <span>Live API Integration Mode</span>
-          <span class="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#EC4899] uppercase tracking-wider">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#EC4899] animate-pulse" aria-hidden="true"></span>
-            Live
-          </span>
+      <div class="rounded-2xl bg-slate-900/90 border border-[#EC4899]/30 p-4 text-xs text-slate-200 space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          {activeOverlay.cardTitle}
         </div>
-        <div><span class="text-emerald-400">✓</span> Auth JWT, GitHub &amp; Google OAuth (<code>/api/v1/auth/*</code>)</div>
-        <div><span class="text-emerald-400">✓</span> GitHub Repo + Upload Project, Env, Domain, Terminal</div>
-        <div><span class="text-emerald-400">✓</span> Managed Postgres &amp; MySQL, Wallet Top Up &amp; Cloud VPS</div>
+        <ul class="space-y-1.5">
+          {#each activeOverlay.highlights as item (item)}
+            <li class="flex items-start gap-2">
+              <span class="text-emerald-400 font-bold" aria-hidden="true">✓</span>
+              <span>{item}</span>
+            </li>
+          {/each}
+        </ul>
       </div>
 
       <!-- Overlay Mode Toggle (Desktop & Mobile) -->
@@ -446,7 +475,7 @@
     </div>
 
     <div class="relative z-10 text-xs text-slate-400 hidden lg:block">
-      StarShip Cloud Hosting • Terhubung ke starship-control-plan
+      StarShip Cloud Hosting · Shared Hosting, VPS &amp; Git Deploy
     </div>
   </aside>
 

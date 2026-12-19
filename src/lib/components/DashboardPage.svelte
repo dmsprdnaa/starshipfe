@@ -24,7 +24,6 @@
   import ProfileView from './ProfileView.svelte';
   import ProjectDetailView from './ProjectDetailView.svelte';
   import StatusBadge from './StatusBadge.svelte';
-  import StreamRoutesSection from './StreamRoutesSection.svelte';
   import VPSManagerView from './VPSManagerView.svelte';
 
   type NavTab =
@@ -35,7 +34,6 @@
     | 'billing'
     | 'profile'
     | 'deployments'
-    | 'nodes'
     | 'docs';
 
   let {
@@ -48,6 +46,13 @@
 
   const frameworkKeys = Object.keys(FRAMEWORK_META) as Framework[];
   const planKeys: PlanType[] = ['pemula', 'menengah', 'hobby', 'pro', 'team'];
+  const HEALTH_STATUS_LABELS: Record<typeof starshipStore.healthState, string> = {
+    online: 'Layanan terhubung',
+    checking: 'Memeriksa koneksi...',
+    offline: 'Koneksi terputus',
+    unknown: 'Belum diperiksa'
+  };
+  let serviceStatusLabel = $derived(HEALTH_STATUS_LABELS[starshipStore.healthState]);
 
   type SidebarFolderId = 'app' | 'billing' | 'system';
   interface SidebarItem {
@@ -135,7 +140,6 @@
       label: 'Sistem & API',
       icon: 'terminal',
       items: [
-        { id: 'nodes', label: 'Worker Nodes', icon: 'hub', badge: starshipStore.nodes.filter((n) => n.is_ready).length },
         { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
       ]
     }
@@ -148,7 +152,7 @@
     if (tab === 'billing' || tab === 'profile') {
       return 'billing';
     }
-    if (tab === 'nodes' || tab === 'docs') {
+    if (tab === 'docs') {
       return 'system';
     }
     return null;
@@ -505,7 +509,6 @@
     }
     if (tab === 'overview') void starshipStore.refreshWalletAndStats();
     if (tab === 'databases') void starshipStore.refreshDatabases();
-    if (tab === 'nodes') void starshipStore.refreshNodes();
     if (tab === 'billing') void Promise.allSettled([starshipStore.refreshWalletAndStats(), starshipStore.refreshPackages()]);
     if (tab === 'vps') void starshipStore.refreshVPS();
   }
@@ -682,7 +685,7 @@
           </button>
         </div>
       {:else}
-        <!-- Control Plane Live Status Pill -->
+        <!-- Status Layanan Live Pill -->
         <div class="dashboard-status-pill mx-4 px-3 py-1.5 rounded-xl flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 text-[11px] font-bold text-white">
@@ -694,17 +697,17 @@
                     : 'bg-rose-400'}"
                 aria-hidden="true"
               ></span>
-              <span>Control Plane</span>
+              <span>Status Layanan</span>
             </div>
-            <p class="font-mono text-[10px] text-[#9D96B8] truncate mt-0.5">
-              {starshipStore.apiBaseUrl}{starshipStore.healthInfo?.redis ? ` • redis:${starshipStore.healthInfo.redis}` : ''}
+            <p class="font-medium text-[10px] text-[#9D96B8] truncate mt-0.5">
+              {serviceStatusLabel}
             </p>
           </div>
           <button
             type="button"
             onclick={() => starshipStore.refreshDashboard()}
             disabled={starshipStore.isLoadingDashboard}
-            aria-label="Sinkronkan dengan Control Plane"
+            aria-label="Sinkronkan status layanan"
             title="Sinkronkan semua data"
             class="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-[#C4B5FD] hover:text-[#22D3EE] cursor-pointer disabled:opacity-50 transition-colors"
           >
@@ -1051,7 +1054,6 @@
       <div class="flex items-center gap-2.5 shrink-0 relative">
         <div
           class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-[11px] font-semibold text-neutral-secondary"
-          title={starshipStore.apiBaseUrl}
         >
           <span
             class="w-2 h-2 rounded-full {starshipStore.healthState === 'online'
@@ -1061,7 +1063,7 @@
                 : 'bg-rose-500'}"
             aria-hidden="true"
           ></span>
-          <span>Control Plane</span>
+          <span>Status Layanan</span>
         </div>
 
         <button
@@ -1622,83 +1624,6 @@
               </div>
             {/if}
           </div>
-        </div>
-      {:else if activeTab === 'nodes'}
-        <div class="space-y-6 panel-enter">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Worker Nodes (Data Plane)</h1>
-              <p class="text-sm text-neutral-secondary mt-1">
-                Inspeksi consumer Redis Streams secara real-time dari <code class="font-mono">GET /api/v1/nodes</code>.
-              </p>
-            </div>
-            <button
-              type="button"
-              onclick={() => starshipStore.refreshNodes()}
-              class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
-            >
-              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
-              <span>Refresh Nodes</span>
-            </button>
-          </div>
-
-          {#if starshipStore.nodes.length === 0}
-            <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-2">
-              <h2 class="text-base font-extrabold text-neutral-dark">Belum ada Data Plane worker aktif</h2>
-              <p class="text-sm text-neutral-secondary max-w-lg mx-auto leading-relaxed">
-                Worker akan terdeteksi otomatis via Redis Streams (<code class="font-mono">XINFO CONSUMERS</code>) begitu service worker aktif memproses antrean.
-              </p>
-            </div>
-          {:else}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {#each starshipStore.nodes as node (`${node.node_id}-${node.stream ?? node.role}`)}
-                {@const heartbeatTime = node.last_heartbeat
-                  ? new Date(node.last_heartbeat).toLocaleTimeString('id-ID', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                      hour12: false
-                    })
-                  : '-'}
-                <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
-                  <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                      <h2 class="text-base font-extrabold text-neutral-dark font-mono truncate">{node.node_id}</h2>
-                      <p class="text-xs font-mono text-neutral-secondary mt-0.5 truncate">
-                        role: {node.role}{node.stream ? ` • ${node.stream}` : ''}
-                      </p>
-                    </div>
-                    <StatusBadge status={node.status} />
-                  </div>
-
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border min-w-0">
-                      <div class="text-neutral-secondary">Redis Stream</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 truncate" title={node.stream || '-'}>
-                        {node.stream || '-'}
-                      </div>
-                    </div>
-                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">Kesiapan</div>
-                      <div class="font-mono font-bold mt-0.5 {node.is_ready ? 'text-emerald-700' : 'text-amber-700'}">
-                        {node.is_ready ? 'Ready' : 'Standby'}
-                      </div>
-                    </div>
-                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">Pending Job</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{node.active_deployments ?? 0}</div>
-                    </div>
-                    <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                      <div class="text-neutral-secondary">Last Heartbeat</div>
-                      <div class="font-mono font-bold text-neutral-dark mt-0.5 tabular-nums">{heartbeatTime}</div>
-                    </div>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          <StreamRoutesSection />
         </div>
       {:else if activeTab === 'billing'}
         <div class="space-y-8 panel-enter">

@@ -14,7 +14,6 @@
     | 'billing'
     | 'profile'
     | 'deployments'
-    | 'nodes'
     | 'docs';
   const DASHBOARD_TABS: DashboardTab[] = [
     'overview',
@@ -24,7 +23,6 @@
     'billing',
     'profile',
     'deployments',
-    'nodes',
     'docs'
   ];
   function resolveInitialRoute(): { page: PageRoute; tab: DashboardTab; shouldRedirectLogin: boolean } {

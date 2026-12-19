@@ -574,14 +574,14 @@
             class="reveal-item mt-5 text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-neutral-dark leading-[1.07]"
             style="--stagger: 1;"
           >
-            Infrastruktur Web<br class="hidden sm:block" />
-            <span class="text-[#EC4899]">Siap Tumbuh</span> Bersama Bisnismu
+            Hosting, VPS, dan Deploy<br class="hidden sm:block" />
+            <span class="text-[#EC4899]">Tanpa Ribet</span> Urus Server
           </h1>
           <p
             class="reveal-item mt-6 text-base sm:text-lg text-neutral-secondary max-w-2xl mx-auto leading-relaxed"
             style="--stagger: 2;"
           >
-            Kelola shared hosting dan Cloud VPS dari satu panel. Hubungkan repository Git, deploy aplikasi, dan pantau layanan tanpa repot mengurus server.
+            Semua kebutuhan web kamu ada di satu dashboard. Pilih shared hosting, jalankan Cloud VPS, atau deploy langsung dari Git tanpa repot mengatur Nginx dan SSL secara manual.
           </p>
 
           <div class="reveal-item mt-8 flex flex-col sm:flex-row items-center justify-center gap-3.5" style="--stagger: 3;">

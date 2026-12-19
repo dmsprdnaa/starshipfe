@@ -359,21 +359,21 @@
 <div class="space-y-8 panel-enter">
   <!-- Header & Quota Summary -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-    <div>
+    <div class="min-w-0">
       <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">
         Managed Databases &amp; SQL Editor
       </h1>
-      <p class="text-sm text-neutral-secondary mt-1">
-        Buat database PostgreSQL 16 atau MySQL 8.0 di worker Data Plane via Redis, kelola schema tabel lewat SQL Editor, dan suntikkan <code class="font-mono">DATABASE_URL</code> + variabel <code class="font-mono">DB_*</code> ke project.
+      <p class="text-sm text-neutral-secondary mt-1 max-w-2xl">
+        Buat database PostgreSQL 17 atau MySQL 8.0, kelola schema tabel lewat SQL Editor, dan hubungkan <code class="font-mono">DATABASE_URL</code> langsung ke project kamu.
       </p>
     </div>
 
-    <div class="flex items-center gap-3 bg-white border border-neutral-border rounded-2xl px-4 py-3 shadow-subtle">
-      <div class="text-right">
-        <div class="text-[11px] font-bold uppercase tracking-wider text-neutral-secondary">
+    <div class="flex items-center justify-between gap-4 shrink-0 bg-white border border-neutral-border rounded-2xl px-4 py-3 shadow-subtle">
+      <div class="text-left">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-neutral-secondary whitespace-nowrap">
           Kuota DB ({activePlan})
         </div>
-        <div class="font-mono text-sm font-extrabold text-neutral-dark tabular-nums">
+        <div class="text-sm sm:text-base font-extrabold text-neutral-dark tabular-nums whitespace-nowrap mt-0.5">
           {starshipStore.databaseQuotaUsed} / {starshipStore.databaseQuotaMax} DB
         </div>
       </div>
@@ -382,7 +382,7 @@
         onclick={() => starshipStore.refreshDatabases()}
         disabled={starshipStore.isLoadingDatabases}
         aria-label="Refresh daftar database"
-        class="p-2 rounded-xl border border-neutral-border hover:bg-neutral-subtle text-neutral-dark cursor-pointer disabled:opacity-50"
+        class="w-9 h-9 inline-flex items-center justify-center shrink-0 rounded-xl border border-neutral-border hover:bg-neutral-subtle text-neutral-dark cursor-pointer disabled:opacity-50 transition-colors"
       >
         <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
       </button>

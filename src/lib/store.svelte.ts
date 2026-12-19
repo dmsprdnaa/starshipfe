@@ -502,7 +502,6 @@ class StarShipStore {
     try {
       const [
         projectsRes,
-        nodesRes,
         billingRes,
         vpsRes,
         ordersRes,
@@ -510,11 +509,9 @@ class StarShipStore {
         packagesRes,
         statsRes,
         walletRes,
-        dbRes,
-        streamRoutesRes
+        dbRes
       ] = await Promise.allSettled([
         controlPlaneApi.listProjects(this.apiBaseUrl, this.token),
-        controlPlaneApi.listNodes(this.apiBaseUrl),
         controlPlaneApi.getBilling(this.apiBaseUrl, this.token),
         controlPlaneApi.listVPSInstances(this.apiBaseUrl, this.token),
         controlPlaneApi.listVPSOrders(this.apiBaseUrl, this.token),
@@ -522,8 +519,7 @@ class StarShipStore {
         controlPlaneApi.listPackages(this.apiBaseUrl),
         controlPlaneApi.getDashboardStats(this.apiBaseUrl, this.token),
         controlPlaneApi.getWallet(this.apiBaseUrl, this.token),
-        controlPlaneApi.listDatabases(this.apiBaseUrl, this.token),
-        controlPlaneApi.listStreamRoutes(this.apiBaseUrl, this.token)
+        controlPlaneApi.listDatabases(this.apiBaseUrl, this.token)
       ]);
 
       if (projectsRes.status === 'fulfilled') {
@@ -534,9 +530,6 @@ class StarShipStore {
         return;
       }
 
-      if (nodesRes.status === 'fulfilled') {
-        this.nodes = nodesRes.value ?? [];
-      }
       if (billingRes.status === 'fulfilled') {
         this.billing = billingRes.value;
         if (typeof billingRes.value.balance_idr === 'number') {
@@ -569,9 +562,6 @@ class StarShipStore {
         this.databases = dbRes.value.databases ?? [];
         this.databaseQuotaUsed = dbRes.value.quota_used;
         this.databaseQuotaMax = dbRes.value.quota_max;
-      }
-      if (streamRoutesRes.status === 'fulfilled') {
-        this.streamRoutes = streamRoutesRes.value ?? [];
       }
 
       if (this.projects.length > 0) {
