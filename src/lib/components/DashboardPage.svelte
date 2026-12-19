@@ -934,9 +934,9 @@
       </nav>
     </div>
 
-    <!-- Mini Wallet & Plan Pill (Hanya saat Sidebar Lebar) -->
-    {#if !sidebarCollapsed}
-      <div class="dashboard-user-footer shrink-0 p-3">
+    <!-- Footer Sidebar: Plan Pill saat Lebar, Tombol Logout saat Diciutkan -->
+    <div class="dashboard-user-footer shrink-0 p-3">
+      {#if !sidebarCollapsed}
         <div class="px-3 py-2 rounded-xl bg-[#1A162B] border border-[#2A2442] flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
@@ -958,8 +958,23 @@
             Top Up
           </button>
         </div>
-      </div>
-    {/if}
+      {:else}
+        <div class="flex justify-center">
+          <button
+            type="button"
+            onclick={handleLogout}
+            onmouseenter={(e) => showCollapsedTooltip(e, 'Keluar')}
+            onmouseleave={hideCollapsedTooltip}
+            onfocus={(e) => showCollapsedTooltip(e, 'Keluar')}
+            onblur={hideCollapsedTooltip}
+            aria-label="Keluar dari akun"
+            class="w-10 h-10 rounded-full bg-[#1A162B] hover:bg-[#2A2442] border border-[#2A2442] text-[#C4B5FD] hover:text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+          >
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
+          </button>
+        </div>
+      {/if}
+    </div>
   </aside>
 
   <!-- Custom Instant Tooltip saat Sidebar Ditutup (76px) -->
