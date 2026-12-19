@@ -1402,7 +1402,7 @@
               <div>
                 <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Projects</h1>
                 <p class="text-sm text-neutral-secondary mt-1">
-                  Data live dari <code class="font-mono">/api/v1/projects</code> pada Control Plane.
+                  Kelola repository GitHub, konfigurasi build, dan status deployment project kamu.
                 </p>
               </div>
               <button
@@ -1444,33 +1444,94 @@
 
             {#if starshipStore.isLoadingDashboard && filteredProjects.length === 0}
               <div class="bg-white rounded-3xl border border-neutral-border p-10 text-center text-sm text-neutral-secondary">
-                Memuat daftar project dari Control Plane...
+                Memuat daftar project...
               </div>
             {:else if filteredProjects.length === 0}
-              <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-4">
-                <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
-                  <span class="material-symbols-outlined text-[24px]" aria-hidden="true">rocket_launch</span>
-                </div>
-                <div class="max-w-md mx-auto">
-                  <h2 class="text-lg font-extrabold text-neutral-dark">
-                    {starshipStore.projects.length === 0 ? 'Belum ada project di Control Plane' : 'Tidak ada project yang cocok'}
-                  </h2>
-                  <p class="text-sm text-neutral-secondary mt-1">
-                    {starshipStore.projects.length === 0
-                      ? 'Buat project pertama dengan mengimpor repo dari GitHub integration endpoint atau menempel URL Git.'
-                      : 'Coba ubah kata kunci pencarian atau pilih "Semua Framework".'}
-                  </p>
-                </div>
-                <div class="flex flex-wrap justify-center gap-3">
-                  <button
-                    type="button"
-                    onclick={() => (isCreatingProject = true)}
-                    class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer"
+              {#if starshipStore.projects.length === 0}
+                <div class="grid grid-cols-1 @xl:grid-cols-2 gap-5 items-stretch">
+                  <!-- Visual Placeholder Card (Kiri: Contoh Tampilan Project) -->
+                  <article
+                    aria-label="Contoh tampilan kartu project"
+                    class="rounded-3xl border border-dashed border-neutral-border bg-white/80 p-6 flex flex-col justify-between gap-5 opacity-85 select-none"
                   >
-                    + Import Repository
-                  </button>
+                    <div class="space-y-3">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-neutral-muted border border-brand-border text-[10px] font-extrabold uppercase tracking-wider text-brand-red">
+                          Contoh Tampilan
+                        </span>
+                        <StatusBadge status="READY" />
+                      </div>
+
+                      <div class="min-w-0">
+                        <div class="text-base font-extrabold text-neutral-dark truncate">contoh-web-app</div>
+                        <p class="text-xs font-mono text-neutral-secondary truncate mt-0.5">github.com/kamu/contoh-web-app</p>
+                      </div>
+
+                      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                        <span class="font-mono text-xs font-semibold text-emerald-950 truncate">
+                          contoh-web-app.starship.id
+                        </span>
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700/85 text-white text-[11px] font-bold whitespace-nowrap shrink-0">
+                          <span>Open App</span>
+                          <span class="material-symbols-outlined text-[13px]" aria-hidden="true">open_in_new</span>
+                        </span>
+                      </div>
+
+                      <p class="text-xs text-neutral-secondary truncate font-mono">
+                        branch main • 3 env var
+                      </p>
+                    </div>
+
+                    <div class="pt-4 border-t border-neutral-border flex items-center justify-between gap-2 text-xs">
+                      <span class="font-semibold text-neutral-secondary truncate min-w-0">
+                        Next.js • baru saja
+                      </span>
+                      <div class="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                        <span class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white font-bold text-neutral-secondary whitespace-nowrap">
+                          Redeploy
+                        </span>
+                        <span class="px-3 py-1.5 rounded-xl bg-neutral-dark/80 text-white font-bold whitespace-nowrap">
+                          Kelola
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+
+                  <!-- Empty State CTA Card (Kanan: Import Repository) -->
+                  <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-8 sm:p-10 text-center flex flex-col items-center justify-center space-y-4">
+                    <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
+                      <span class="material-symbols-outlined text-[24px]" aria-hidden="true">rocket_launch</span>
+                    </div>
+                    <div class="max-w-md mx-auto">
+                      <h2 class="text-lg font-extrabold text-neutral-dark">Belum ada project yang terhubung</h2>
+                      <p class="text-sm text-neutral-secondary mt-1">
+                        Buat project pertamamu dengan mengimpor repository GitHub atau menempel URL Git.
+                      </p>
+                    </div>
+                    <div class="flex flex-wrap justify-center gap-3">
+                      <button
+                        type="button"
+                        onclick={() => (isCreatingProject = true)}
+                        class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        + Import Repository
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              {:else}
+                <div class="bg-white rounded-3xl border border-dashed border-neutral-border p-10 text-center space-y-4">
+                  <div class="w-12 h-12 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[24px]" aria-hidden="true">search_off</span>
+                  </div>
+                  <div class="max-w-md mx-auto">
+                    <h2 class="text-lg font-extrabold text-neutral-dark">Tidak ada project yang cocok</h2>
+                    <p class="text-sm text-neutral-secondary mt-1">
+                      Coba ubah kata kunci pencarian atau pilih "Semua Framework".
+                    </p>
+                  </div>
+                </div>
+              {/if}
             {:else}
               <div class="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-3 gap-5">
                 {#each filteredProjects as prj (prj.id)}

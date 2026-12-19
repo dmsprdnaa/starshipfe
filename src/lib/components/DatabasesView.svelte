@@ -44,6 +44,11 @@
   let queryHistory = $state<string[]>([]);
   let editorTextarea = $state<HTMLTextAreaElement | null>(null);
 
+  let databasePlaceholderSlots = $derived.by(() => {
+    const count = Math.max(1, Math.min(starshipStore.databaseQuotaMax || 3, 3));
+    return Array.from({ length: count }, (_, idx) => idx + 1);
+  });
+
   let activePlan = $derived(
     (starshipStore.billing?.subscription?.plan || starshipStore.dashboardStats?.active_plan || 'pemula').toUpperCase()
   );
@@ -517,6 +522,39 @@
           <p class="text-sm text-neutral-secondary max-w-md mx-auto">
             Pilih PostgreSQL atau MySQL di sebelah kiri untuk membuat database, membuka SQL Editor, dan menyuntikkan <code class="font-mono">DATABASE_URL</code> ke aplikasi.
           </p>
+        </div>
+
+        <div class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between gap-2 px-1">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-neutral-secondary">
+              Slot Kuota Database
+            </span>
+            <span class="text-[11px] font-medium text-neutral-secondary tabular-nums">
+              {starshipStore.databaseQuotaMax} slot tersedia ({activePlan})
+            </span>
+          </div>
+
+          {#each databasePlaceholderSlots as slot (slot)}
+            <div
+              aria-label={`Slot kuota database ${slot} kosong`}
+              class="rounded-3xl border border-dashed border-neutral-border bg-white/65 px-5 py-4 flex items-center justify-between gap-4 select-none"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-neutral-muted/70 text-neutral-secondary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">database</span>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-sm font-bold text-neutral-dark">Slot Database #{slot}</div>
+                  <p class="text-xs text-neutral-secondary mt-0.5 truncate">
+                    Kuota tersedia · Belum ada database
+                  </p>
+                </div>
+              </div>
+              <span class="px-2.5 py-1 rounded-full border border-dashed border-neutral-border bg-neutral-subtle text-[11px] font-bold text-neutral-secondary whitespace-nowrap shrink-0">
+                Kosong
+              </span>
+            </div>
+          {/each}
         </div>
       {:else}
         {#each starshipStore.databases as db (db.id)}
