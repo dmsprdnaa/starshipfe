@@ -187,7 +187,9 @@
   let checkoutUrl = $state('');
 
   // Top up & package state
+  const idrIntegerFormatter = new Intl.NumberFormat('id-ID');
   let topupAmount = $state<number>(50000);
+  let topupAmountDisplay = $state<string>(idrIntegerFormatter.format(50000));
   let topupMethod = $state<string>('qris');
   let isToppingUp = $state(false);
   let subscribingPlanId = $state<string | null>(null);
@@ -576,11 +578,54 @@
     onNavigate('landing');
   }
 
+  function setTopupAmount(amount: number) {
+    topupAmount = amount;
+    topupAmountDisplay = amount > 0 ? idrIntegerFormatter.format(amount) : '';
+  }
+
+  function handleTopupInput(e: Event & { currentTarget: HTMLInputElement }) {
+    const input = e.currentTarget;
+    const raw = input.value;
+    const selectionStart = input.selectionStart ?? raw.length;
+    const digitsBeforeCursor = raw.slice(0, selectionStart).replace(/\D/g, '').length;
+    const digits = raw.replace(/\D/g, '').slice(0, 12);
+
+    if (!digits) {
+      topupAmount = 0;
+      topupAmountDisplay = '';
+      input.value = '';
+      return;
+    }
+
+    const parsed = Number(digits);
+    const formatted = idrIntegerFormatter.format(parsed);
+    topupAmount = parsed;
+    topupAmountDisplay = formatted;
+    input.value = formatted;
+
+    let seenDigits = 0;
+    let nextCaret = formatted.length;
+    for (let i = 0; i < formatted.length; i += 1) {
+      if (/\d/.test(formatted[i])) {
+        seenDigits += 1;
+      }
+      if (seenDigits >= digitsBeforeCursor) {
+        nextCaret = digitsBeforeCursor === 0 ? 0 : i + 1;
+        break;
+      }
+    }
+    input.setSelectionRange(nextCaret, nextCaret);
+  }
+
   async function handleTopUp(e?: SubmitEvent) {
     if (e) e.preventDefault();
     if (isToppingUp) return;
+    if (!Number.isFinite(topupAmount) || topupAmount < 10000) {
+      starshipStore.notify('Nominal top up minimal Rp 10.000.', 'error');
+      return;
+    }
     isToppingUp = true;
-    await starshipStore.topUpWallet(Number(topupAmount), topupMethod);
+    await starshipStore.topUpWallet(topupAmount, topupMethod);
     isToppingUp = false;
   }
 
@@ -1196,7 +1241,7 @@
       </div>
     </header>
 
-    <main class="flex-1 p-5 sm:p-8 lg:px-10 lg:py-6 w-full">
+    <main class="@container flex-1 p-5 sm:p-8 lg:px-10 lg:py-6 w-full">
       {#if activeTab === 'overview'}
         {@const projectsCount = starshipStore.dashboardStats?.projects_count ?? starshipStore.projects.length}
         {@const deploymentsCount = starshipStore.dashboardStats?.deployments_count ?? starshipStore.allDeployments.length}
@@ -1217,7 +1262,7 @@
               <button
                 type="button"
                 onclick={() => switchTab('billing')}
-                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span class="material-symbols-outlined text-[17px]" aria-hidden="true">add_card</span>
                 <span>Top Up Saldo</span>
@@ -1225,7 +1270,7 @@
               <button
                 type="button"
                 onclick={openNewProject}
-                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold shadow-sm cursor-pointer"
+                class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold shadow-sm cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span class="material-symbols-outlined text-[17px]" aria-hidden="true">rocket_launch</span>
                 <span>Deploy Project</span>
@@ -1249,7 +1294,7 @@
           {/if}
 
           <!-- Balance & Statistics Cards -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div class="grid grid-cols-1 @md:grid-cols-2 @5xl:grid-cols-4 gap-5">
             <div class="rounded-3xl bg-neutral-dark text-white p-6 shadow-card flex flex-col justify-between gap-4">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold text-slate-300">Sisa Saldo Wallet</span>
@@ -1427,7 +1472,7 @@
                 </div>
               </div>
             {:else}
-              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div class="grid grid-cols-1 @xl:grid-cols-2 @5xl:grid-cols-3 gap-5">
                 {#each filteredProjects as prj (prj.id)}
                   {@const latest = starshipStore.latestDeploymentFor(prj.id)}
                   {@const meta = getFrameworkMeta(prj.framework)}
@@ -1467,7 +1512,7 @@
                             href={latest.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex-shrink-0"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold whitespace-nowrap shrink-0"
                           >
                             <span>Open App</span>
                             <span class="material-symbols-outlined text-[13px]" aria-hidden="true">open_in_new</span>
@@ -1522,24 +1567,24 @@
                     </div>
 
                     <div class="pt-4 border-t border-neutral-border flex items-center justify-between gap-2 text-xs">
-                      <span class="font-semibold text-neutral-secondary">
+                      <span class="font-semibold text-neutral-secondary truncate min-w-0">
                         {meta.label} • {formatRelative(prj.updated_at)}
                       </span>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onclick={async () => {
                             const res = await starshipStore.triggerDeployment(prj.id, { branch: prj.branch });
                             if (res.deployment) openProject(prj.id, res.deployment.id);
                           }}
-                          class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle font-bold text-neutral-dark cursor-pointer"
+                          class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                         >
                           Redeploy
                         </button>
                         <button
                           type="button"
                           onclick={() => openProject(prj.id)}
-                          class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white font-bold cursor-pointer"
+                          class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white font-bold cursor-pointer whitespace-nowrap shrink-0"
                         >
                           Kelola
                         </button>
@@ -1566,21 +1611,86 @@
             </p>
           </div>
 
+          {#snippet deploymentActions(dep: Deployment, depLive: boolean)}
+            <div class="inline-flex items-center gap-1.5 shrink-0">
+              {#if depLive && dep.url}
+                <a
+                  href={dep.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center justify-center px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                >
+                  Open App
+                </a>
+              {/if}
+              <button
+                type="button"
+                onclick={() => openProject(dep.project_id, dep.id)}
+                class="inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                Lihat Log
+              </button>
+            </div>
+          {/snippet}
+
           <div class="bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
             {#if starshipStore.allDeployments.length === 0}
               <p class="p-10 text-center text-sm text-neutral-secondary">
                 Belum ada deployment tercatat di Control Plane.
               </p>
             {:else}
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+              <!-- Card List untuk ruang konten sempit (mobile, tablet, atau browser dengan vertical tabs) -->
+              <div class="@4xl:hidden divide-y divide-neutral-border">
+                {#each starshipStore.allDeployments as dep (dep.id)}
+                  {@const prj = starshipStore.projects.find((p) => p.id === dep.project_id)}
+                  {@const depLive = isDeploymentLiveReady(dep)}
+                  {@const depFailed = isDeploymentFailed(dep)}
+                  <div class="p-4 sm:p-5 space-y-3 hover:bg-neutral-subtle/40 transition-colors">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <div class="font-bold text-sm text-neutral-dark truncate">{prj?.name ?? dep.project_id}</div>
+                        <div class="font-mono text-[11px] text-neutral-secondary truncate">{dep.id}</div>
+                      </div>
+                      <StatusBadge status={dep.status} />
+                    </div>
+
+                    {#if depFailed && dep.error_code}
+                      <div class="font-mono text-[11px] font-bold text-red-700 break-all">
+                        {dep.error_code} • {dep.docker_status || 'NOT_BUILT'}
+                      </div>
+                    {:else if depLive && dep.container_name}
+                      <div class="font-mono text-[11px] text-emerald-800 truncate" title={dep.container_name}>
+                        {dep.container_name}
+                      </div>
+                    {:else if dep.docker_status}
+                      <div class="font-mono text-[11px] text-neutral-secondary">docker: {dep.docker_status}</div>
+                    {/if}
+
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-neutral-secondary min-w-0">
+                        <span class="text-neutral-dark">
+                          {dep.branch} {dep.commit_hash ? `(${dep.commit_hash})` : ''}
+                        </span>
+                        <span class="truncate">
+                          {dep.node_id || (dep.status === 'QUEUED' ? 'redis:serverless:cmd' : 'fallback DATA_PLANE_URL')}
+                        </span>
+                      </div>
+                      {@render deploymentActions(dep, depLive)}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              <!-- Tabel penuh saat ruang konten lebar -->
+              <div class="hidden @4xl:block overflow-x-auto">
+                <table class="w-full min-w-[820px] text-left border-collapse">
                   <thead>
                     <tr class="bg-neutral-subtle text-xs font-bold text-neutral-secondary border-b border-neutral-border">
-                      <th class="py-3.5 px-5">Project</th>
-                      <th class="py-3.5 px-5">Status</th>
-                      <th class="py-3.5 px-5">Branch &amp; Commit</th>
-                      <th class="py-3.5 px-5">Worker Node</th>
-                      <th class="py-3.5 px-5 text-right">Aksi</th>
+                      <th class="py-3.5 px-5 whitespace-nowrap">Project</th>
+                      <th class="py-3.5 px-5 whitespace-nowrap">Status</th>
+                      <th class="py-3.5 px-5 whitespace-nowrap">Branch &amp; Commit</th>
+                      <th class="py-3.5 px-5 whitespace-nowrap">Worker Node</th>
+                      <th class="py-3.5 px-5 text-right whitespace-nowrap">Aksi</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-neutral-border text-xs">
@@ -1599,38 +1709,20 @@
                             {#if depFailed && dep.error_code}
                               <div class="font-mono text-[10px] font-bold text-red-700">{dep.error_code} • {dep.docker_status || 'NOT_BUILT'}</div>
                             {:else if depLive && dep.container_name}
-                              <div class="font-mono text-[10px] text-emerald-800">{dep.container_name}</div>
+                              <div class="font-mono text-[10px] text-emerald-800 max-w-[200px] truncate" title={dep.container_name}>{dep.container_name}</div>
                             {:else if dep.docker_status}
                               <div class="font-mono text-[10px] text-neutral-secondary">docker: {dep.docker_status}</div>
                             {/if}
                           </div>
                         </td>
-                        <td class="py-3.5 px-5 font-mono text-neutral-dark">
+                        <td class="py-3.5 px-5 font-mono text-neutral-dark whitespace-nowrap">
                           {dep.branch} {dep.commit_hash ? `(${dep.commit_hash})` : ''}
                         </td>
-                        <td class="py-3.5 px-5 font-mono text-neutral-secondary">
+                        <td class="py-3.5 px-5 font-mono text-neutral-secondary whitespace-nowrap">
                           {dep.node_id || (dep.status === 'QUEUED' ? 'redis:serverless:cmd' : 'fallback DATA_PLANE_URL')}
                         </td>
                         <td class="py-3.5 px-5 text-right">
-                          <div class="inline-flex items-center gap-1.5">
-                            {#if depLive && dep.url}
-                              <a
-                                href={dep.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-                              >
-                                Open App
-                              </a>
-                            {/if}
-                            <button
-                              type="button"
-                              onclick={() => openProject(dep.project_id, dep.id)}
-                              class="px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white font-bold cursor-pointer"
-                            >
-                              Lihat Log
-                            </button>
-                          </div>
+                          {@render deploymentActions(dep, depLive)}
                         </td>
                       </tr>
                     {/each}
@@ -1673,7 +1765,7 @@
                   {#each [20000, 45000, 120000, 250000] as preset (preset)}
                     <button
                       type="button"
-                      onclick={() => (topupAmount = preset)}
+                      onclick={() => setTopupAmount(preset)}
                       class="py-2 px-2 rounded-xl border text-xs font-mono font-bold cursor-pointer {Number(topupAmount) === preset
                         ? 'border-brand-red bg-brand-red-subtle text-brand-red'
                         : 'border-neutral-border bg-neutral-subtle text-neutral-dark hover:bg-white'}"
@@ -1686,15 +1778,20 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label for="topup-amount" class="block text-xs font-bold text-neutral-dark mb-1.5">Nominal Top Up (IDR)</label>
-                  <input
-                    id="topup-amount"
-                    type="number"
-                    min="10000"
-                    step="5000"
-                    bind:value={topupAmount}
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark"
-                  />
+                  <label for="topup-amount" class="block text-xs font-bold text-neutral-dark mb-1.5">Nominal Top Up</label>
+                  <div class="flex items-center rounded-xl bg-neutral-subtle border border-neutral-border focus-within:border-brand-red focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-red/15 transition-colors">
+                    <span class="pl-3.5 pr-1.5 font-mono text-xs font-bold text-neutral-secondary select-none" aria-hidden="true">Rp</span>
+                    <input
+                      id="topup-amount"
+                      type="text"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      value={topupAmountDisplay}
+                      oninput={handleTopupInput}
+                      placeholder="50.000"
+                      class="w-full pr-3.5 py-2.5 bg-transparent font-mono text-xs text-neutral-dark focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label for="topup-method" class="block text-xs font-bold text-neutral-dark mb-1.5">Metode Pembayaran</label>
@@ -1731,13 +1828,13 @@
                 </p>
               {:else}
                 <div class="overflow-x-auto max-h-[300px]">
-                  <table class="w-full text-left border-collapse text-xs">
+                  <table class="w-full min-w-[560px] text-left border-collapse text-xs">
                     <thead>
                       <tr class="bg-neutral-subtle text-neutral-secondary font-bold border-b border-neutral-border">
-                        <th class="py-3 px-4">Keterangan</th>
-                        <th class="py-3 px-4">Metode</th>
-                        <th class="py-3 px-4 text-right">Nominal</th>
-                        <th class="py-3 px-4 text-right">Saldo Akhir</th>
+                        <th class="py-3 px-4 whitespace-nowrap">Keterangan</th>
+                        <th class="py-3 px-4 whitespace-nowrap">Metode</th>
+                        <th class="py-3 px-4 text-right whitespace-nowrap">Nominal</th>
+                        <th class="py-3 px-4 text-right whitespace-nowrap">Saldo Akhir</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-neutral-border">
@@ -1747,11 +1844,11 @@
                             <div class="font-bold text-neutral-dark">{tx.description}</div>
                             <div class="font-mono text-[10px] text-neutral-secondary">{tx.id}</div>
                           </td>
-                          <td class="py-3 px-4 font-mono text-neutral-secondary">{tx.payment_method}</td>
-                          <td class="py-3 px-4 text-right font-mono font-bold {tx.amount_idr >= 0 ? 'text-emerald-700' : 'text-red-700'}">
+                          <td class="py-3 px-4 font-mono text-neutral-secondary whitespace-nowrap">{tx.payment_method}</td>
+                          <td class="py-3 px-4 text-right font-mono font-bold whitespace-nowrap tabular-nums {tx.amount_idr >= 0 ? 'text-emerald-700' : 'text-red-700'}">
                             {tx.amount_idr >= 0 ? `+${formatIDR(tx.amount_idr)}` : formatIDR(tx.amount_idr)}
                           </td>
-                          <td class="py-3 px-4 text-right font-mono font-bold text-neutral-dark">
+                          <td class="py-3 px-4 text-right font-mono font-bold text-neutral-dark whitespace-nowrap tabular-nums">
                             {formatIDR(tx.balance_after)}
                           </td>
                         </tr>

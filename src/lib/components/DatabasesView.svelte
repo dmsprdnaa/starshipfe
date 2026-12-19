@@ -543,7 +543,7 @@
                 <button
                   type="button"
                   onclick={() => openEditModal(db)}
-                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer transition-colors"
+                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   <span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
                   <span>Edit</span>
@@ -551,7 +551,7 @@
                 <button
                   type="button"
                   onclick={() => openSQLEditor(db)}
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer {selectedDb?.id === db.id
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 {selectedDb?.id === db.id
                     ? 'bg-brand-red text-white'
                     : 'bg-brand-red-subtle text-brand-red hover:bg-brand-red hover:text-white'} transition-colors"
                 >
@@ -586,14 +586,14 @@
                   <button
                     type="button"
                     onclick={() => toggleReveal(db.id)}
-                    class="text-[11px] font-bold text-neutral-secondary hover:text-neutral-dark cursor-pointer"
+                    class="text-[11px] font-bold text-neutral-secondary hover:text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {revealPasswords[db.id] ? 'Sembunyikan' : 'Lihat Kredensial'}
                   </button>
                   <button
                     type="button"
                     onclick={() => copyURI(db.connection_uri, `URI ${db.name}`)}
-                    class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                    class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Salin URI
                   </button>
@@ -612,7 +612,7 @@
                 <button
                   type="button"
                   onclick={() => copyURI(formatAppEnvBlock(db, false), `Env DB_* ${db.name}`)}
-                  class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                  class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Salin .env DB
                 </button>
@@ -920,14 +920,14 @@
                     <button
                       type="button"
                       onclick={copyResultJSON}
-                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                     >
                       Salin JSON
                     </button>
                     <button
                       type="button"
                       onclick={downloadResultCSV}
-                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer"
+                      class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                     >
                       Unduh CSV
                     </button>

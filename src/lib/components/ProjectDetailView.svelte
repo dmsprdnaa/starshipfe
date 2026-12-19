@@ -590,7 +590,7 @@
                 href={selectedDeployment.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex-shrink-0"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
               >
                 <span>Open App</span>
                 <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
@@ -633,7 +633,7 @@
                 <button
                   type="button"
                   onclick={triggerRedeploy}
-                  class="px-3 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-bold cursor-pointer"
+                  class="px-3 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Coba Trigger Ulang
                 </button>

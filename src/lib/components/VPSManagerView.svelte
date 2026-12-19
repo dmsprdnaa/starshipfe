@@ -255,7 +255,7 @@
                     type="button"
                     disabled={payingVmId === vm.id}
                     onclick={() => handlePayUnpaidVM(vm.id)}
-                    class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer"
+                    class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {payingVmId === vm.id ? 'Memproses...' : `Bayar ${formatIDR(vm.price_idr)} & Provision`}
                   </button>
@@ -273,7 +273,7 @@
                   type="button"
                   disabled={busy || vm.status === 'running' || vm.status === 'pending_payment'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'start')}
-                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
+                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   Start
                 </button>
@@ -281,7 +281,7 @@
                   type="button"
                   disabled={busy || vm.status === 'stopped' || vm.status === 'pending_payment'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'stop')}
-                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-amber-50 hover:border-amber-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
+                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-amber-50 hover:border-amber-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   Stop
                 </button>
@@ -289,7 +289,7 @@
                   type="button"
                   disabled={busy || vm.status !== 'running'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'reboot')}
-                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed"
+                  class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   Reboot
                 </button>
@@ -297,7 +297,7 @@
                   type="button"
                   disabled={busy}
                   onclick={() => starshipStore.deleteVPS(vm.id)}
-                  class="px-3 py-1.5 rounded-xl border border-red-200 bg-brand-red-subtle hover:bg-red-100 disabled:opacity-45 text-xs font-bold text-red-800 cursor-pointer disabled:cursor-not-allowed"
+                  class="px-3 py-1.5 rounded-xl border border-red-200 bg-brand-red-subtle hover:bg-red-100 disabled:opacity-45 text-xs font-bold text-red-800 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
                   Hapus
                 </button>
@@ -616,30 +616,30 @@
         <span class="text-xs font-mono text-neutral-secondary">{starshipStore.vpsOrders.length} transaksi</span>
       </div>
       <div class="overflow-x-auto">
-        <table class="w-full text-left border-collapse text-xs">
+        <table class="w-full min-w-[680px] text-left border-collapse text-xs">
           <thead>
             <tr class="bg-neutral-subtle text-neutral-secondary font-bold border-b border-neutral-border">
-              <th class="py-3 px-5">Order ID</th>
-              <th class="py-3 px-5">Paket</th>
-              <th class="py-3 px-5">Metode</th>
-              <th class="py-3 px-5">Nominal</th>
-              <th class="py-3 px-5">Status</th>
-              <th class="py-3 px-5">Tanggal</th>
+              <th class="py-3 px-5 whitespace-nowrap">Order ID</th>
+              <th class="py-3 px-5 whitespace-nowrap">Paket</th>
+              <th class="py-3 px-5 whitespace-nowrap">Metode</th>
+              <th class="py-3 px-5 whitespace-nowrap">Nominal</th>
+              <th class="py-3 px-5 whitespace-nowrap">Status</th>
+              <th class="py-3 px-5 whitespace-nowrap">Tanggal</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-border">
             {#each starshipStore.vpsOrders as ord (ord.id)}
               <tr class="hover:bg-neutral-subtle/60">
-                <td class="py-3 px-5 font-mono text-neutral-dark">{ord.id}</td>
-                <td class="py-3 px-5 font-bold uppercase text-neutral-dark">{ord.plan_id}</td>
-                <td class="py-3 px-5 font-mono text-neutral-secondary">{ord.payment_method}</td>
-                <td class="py-3 px-5 font-mono font-bold text-neutral-dark tabular-nums">{formatIDR(ord.amount_idr)}</td>
-                <td class="py-3 px-5">
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[11px] font-bold uppercase">
+                <td class="py-3 px-5 font-mono text-neutral-dark whitespace-nowrap">{ord.id}</td>
+                <td class="py-3 px-5 font-bold uppercase text-neutral-dark whitespace-nowrap">{ord.plan_id}</td>
+                <td class="py-3 px-5 font-mono text-neutral-secondary whitespace-nowrap">{ord.payment_method}</td>
+                <td class="py-3 px-5 font-mono font-bold text-neutral-dark tabular-nums whitespace-nowrap">{formatIDR(ord.amount_idr)}</td>
+                <td class="py-3 px-5 whitespace-nowrap">
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[11px] font-bold uppercase whitespace-nowrap">
                     {ord.payment_status}
                   </span>
                 </td>
-                <td class="py-3 px-5 text-neutral-secondary tabular-nums">{formatTime(ord.created_at)}</td>
+                <td class="py-3 px-5 text-neutral-secondary tabular-nums whitespace-nowrap">{formatTime(ord.created_at)}</td>
               </tr>
             {/each}
           </tbody>
