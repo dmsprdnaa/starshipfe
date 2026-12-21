@@ -3,7 +3,9 @@ import type {
   BillingOverview,
   CreateStreamRouteInput,
   DashboardStats,
+  DatabaseAddonPlan,
   DatabaseEngine,
+  DatabaseQuota,
   DatabaseSchemaResult,
   Deployment,
   GitHubBranch,
@@ -108,7 +110,10 @@ class StarShipStore {
   walletTransactions = $state<WalletTransaction[]>([]);
   databases = $state<ManagedDatabase[]>([]);
   databaseQuotaUsed = $state<number>(0);
-  databaseQuotaMax = $state<number>(3);
+  databaseQuotaMax = $state<number>(2);
+  databaseAddonCount = $state<number>(0);
+  databasePlanQuota = $state<DatabaseQuota | null>(null);
+  databaseAddonPlans = $state<DatabaseAddonPlan[]>([]);
   githubRepos = $state<GitHubRepo[]>([]);
   vpsPlans = $state<VPSPlan[]>(DEFAULT_VPS_PLANS);
   vpsTemplates = $state<VPSTemplate[]>(DEFAULT_VPS_TEMPLATES);
@@ -204,7 +209,8 @@ class StarShipStore {
       await Promise.allSettled([
         this.checkHealth(),
         this.refreshVPSPlans(),
-        this.refreshPackages()
+        this.refreshPackages(),
+        this.refreshDatabasePlans()
       ]);
       if (this.token) {
         try {
@@ -241,6 +247,10 @@ class StarShipStore {
     this.walletBalance = 0;
     this.walletTransactions = [];
     this.databases = [];
+    this.databaseQuotaUsed = 0;
+    this.databaseQuotaMax = 2;
+    this.databaseAddonCount = 0;
+    this.databasePlanQuota = null;
     this.streamRoutes = [];
     this.githubRepos = [];
     this.vpsInstances = [];
@@ -562,6 +572,11 @@ class StarShipStore {
         this.databases = dbRes.value.databases ?? [];
         this.databaseQuotaUsed = dbRes.value.quota_used;
         this.databaseQuotaMax = dbRes.value.quota_max;
+        this.databaseAddonCount = dbRes.value.addon_count ?? 0;
+        this.databasePlanQuota = dbRes.value.plan_quota ?? null;
+        if (dbRes.value.addon_plans?.length) {
+          this.databaseAddonPlans = dbRes.value.addon_plans;
+        }
       }
 
       if (this.projects.length > 0) {
@@ -785,6 +800,17 @@ class StarShipStore {
       }
     }
     this.pollTimers.clear();
+  }
+
+  async refreshDatabasePlans(): Promise<void> {
+    try {
+      const data = await controlPlaneApi.listDatabasePlans(this.apiBaseUrl);
+      if (data.plans?.length) {
+        this.databaseAddonPlans = data.plans;
+      }
+    } catch {
+      // Keep cached catalog if offline
+    }
   }
 
   async refreshVPSPlans(): Promise<void> {
@@ -1033,6 +1059,11 @@ class StarShipStore {
       this.databases = res.databases ?? [];
       this.databaseQuotaUsed = res.quota_used;
       this.databaseQuotaMax = res.quota_max;
+      this.databaseAddonCount = res.addon_count ?? 0;
+      this.databasePlanQuota = res.plan_quota ?? null;
+      if (res.addon_plans?.length) {
+        this.databaseAddonPlans = res.addon_plans;
+      }
       this.syncDatabasePolling();
 
       const completedProjectIds: Array<string | undefined> = [];
@@ -1074,12 +1105,19 @@ class StarShipStore {
     version?: string;
     project_id?: string;
     storage_gb?: number;
+    cpu_milli?: number;
+    memory_mb?: number;
+    disk_mb?: number;
+    max_connections?: number;
+    addon_plan_id?: string;
+    billing_mode?: 'payg' | 'monthly' | string;
   }): Promise<{ db?: ManagedDatabase; error?: string }> {
     if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
     try {
       const db = await controlPlaneApi.createDatabase(this.apiBaseUrl, this.token, input);
       this.databases = [db, ...this.databases];
-      this.databaseQuotaUsed = this.databases.length;
+      this.databaseQuotaUsed = this.databases.filter((d) => !d.is_addon).length;
+      this.databaseAddonCount = this.databases.filter((d) => Boolean(d.is_addon)).length;
       this.syncDatabasePolling();
       if (input.project_id) {
         const refreshedPrj = await controlPlaneApi.getProject(
@@ -1092,7 +1130,7 @@ class StarShipStore {
       await this.refreshWalletAndStats();
       this.notify(
         db.status === 'provisioning'
-          ? `Job db.create "${db.name}" dikirim ke Redis!${input.project_id ? ' Env DB_* & DATABASE_URL siap di project.' : ''}`
+          ? `Job dbaas.create "${db.name}" dikirim ke Redis!${input.project_id ? ' Env DB_* & DATABASE_URL siap di project.' : ''}`
           : `Database ${db.engine.toUpperCase()} "${db.name}" siap dipakai!${input.project_id ? ' Env DB_* & DATABASE_URL disuntikkan ke project.' : ''}`,
         db.status === 'provisioning' ? 'info' : 'success'
       );
@@ -1146,16 +1184,14 @@ class StarShipStore {
 
       await this.syncProjectsByIds([prevProjectId, updated.project_id]);
 
-      const touchedPassword = Boolean(input.rotate_password || input.new_password);
       const detachedProject = input.project_id === '' && Boolean(prevProjectId);
       const changedProject =
         input.project_id !== undefined && input.project_id !== '' && input.project_id !== prevProjectId;
-      const needsRedeployReminder =
-        detachedProject || changedProject || (touchedPassword && Boolean(updated.project_id || prevProjectId));
+      const needsRedeployReminder = detachedProject || changedProject;
 
       if (updated.status.toLowerCase() === 'updating') {
         this.notify(
-          `Job db.update "${updated.name}" dikirim ke Redis.${needsRedeployReminder ? ' Klik Redeploy pada project terkait setelah selesai.' : ''}`,
+          `Job dbaas.upgrade "${updated.name}" dikirim ke Redis.${needsRedeployReminder ? ' Klik Redeploy pada project terkait setelah selesai.' : ''}`,
           'info'
         );
       } else {
@@ -1172,13 +1208,40 @@ class StarShipStore {
     }
   }
 
+  async tickDatabaseUsage(
+    dbId: string,
+    hours = 1
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const res = await controlPlaneApi.tickDatabaseUsage(this.apiBaseUrl, this.token, dbId, hours);
+      this.databases = this.databases.map((d) => (d.id === dbId ? res.database : d));
+      this.walletBalance = res.balance_idr;
+      await this.refreshWalletAndStats();
+      this.notify(
+        res.charged_idr > 0
+          ? `Meter DBaaS ${res.hours_billed} jam: dipotong Rp ${res.charged_idr.toLocaleString('id-ID')}.${res.cap_reached ? ' Cap bulanan tercapai!' : ''}`
+          : res.cap_reached
+            ? 'Cap bulanan database sudah tercapai (Rp 0 dipotong).'
+            : 'Tidak ada tagihan PAYG untuk database ini.',
+        'info'
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjalankan tick tagihan database.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
+    }
+  }
+
   async deleteDatabase(dbId: string): Promise<boolean> {
     if (!this.token) return false;
     try {
       const prevProjectId = this.databases.find((d) => d.id === dbId)?.project_id;
       await controlPlaneApi.deleteDatabase(this.apiBaseUrl, this.token, dbId);
       this.databases = this.databases.filter((d) => d.id !== dbId);
-      this.databaseQuotaUsed = this.databases.length;
+      this.databaseQuotaUsed = this.databases.filter((d) => !d.is_addon).length;
+      this.databaseAddonCount = this.databases.filter((d) => Boolean(d.is_addon)).length;
       await Promise.allSettled([
         this.syncProjectsByIds([prevProjectId]),
         this.refreshWalletAndStats()
@@ -1473,6 +1536,29 @@ class StarShipStore {
       this.notify(`Perintah vps.delete dikirim ke Redis Stream untuk VM #${updated.vmid}.`, 'info');
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghapus VPS.', 'error');
+    }
+  }
+
+  async tickVPSUsage(vpsId: string, hours = 1): Promise<{ ok: boolean; error?: string }> {
+    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+    try {
+      const res = await controlPlaneApi.tickVPSUsage(this.apiBaseUrl, this.token, vpsId, hours);
+      this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? res.vps : v));
+      this.walletBalance = res.balance_idr;
+      await this.refreshWalletAndStats();
+      this.notify(
+        res.charged_idr > 0
+          ? `Meter VPS ${res.hours_billed} jam: dipotong Rp ${res.charged_idr.toLocaleString('id-ID')}.${res.cap_reached ? ' Cap bulanan tercapai!' : ''}`
+          : res.cap_reached
+            ? 'Cap bulanan VPS sudah tercapai (Rp 0 dipotong).'
+            : 'Tidak ada tagihan PAYG untuk VPS ini.',
+        'info'
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menjalankan tick tagihan VPS.';
+      this.notify(msg, 'error');
+      return { ok: false, error: msg };
     }
   }
 

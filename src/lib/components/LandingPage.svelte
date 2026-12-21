@@ -193,7 +193,7 @@
         '1. Hubungkan akun GitHub atau masukkan URL repository Git Anda.',
         '2. Pilih preset framework (Next.js, Vite, Svelte, Go, atau Static) dan atur Environment Variables.',
         '3. Klik Deploy — setiap push ke branch target akan memicu update otomatis.',
-        '4. Untuk Cloud VPS, tambahkan SSH public key Anda lalu pilih sistem operasi Debian 13 atau Ubuntu 24.04.'
+        '4. Untuk Cloud VPS, tambahkan SSH public key Anda lalu pilih template OS cloud-init yang tersedia.'
       ]
     },
     sla: {
@@ -381,8 +381,8 @@
       a: 'Seluruh environment variables disimpan terenkripsi per project, disuntikkan hanya saat proses build, dan tidak pernah terekspos ke publik maupun riwayat log.'
     },
     {
-      q: 'Apa perbedaan paket Pemula, Menengah, dan Cloud VPS?',
-      a: 'Paket Pemula (maks. Rp 20.000/bln) cocok untuk website UMKM atau belajar dengan 1 Core, 1 GB RAM, dan 3 database. Paket Menengah (maks. Rp 45.000/bln) menggandakan resource dengan kuota hingga 10 database. Sedangkan Cloud VPS memberi virtual machine KVM terisolasi dengan akses root SSH penuh dan pembayaran fleksibel setelah VM aktif.'
+      q: 'Apa perbedaan paket Starter, Menengah, dan Cloud VPS?',
+      a: 'Paket Starter (maks. Rp 20.000/bln) cocok untuk website UMKM atau belajar dengan 1 website, 1 GB storage, dan 2 database. Paket Menengah (maks. Rp 45.000/bln) memberi kuota 3 website, 5 GB storage, dan 5 database. Sedangkan Cloud VPS memberi virtual machine KVM terisolasi dengan akses SSH DNAT dan pembayaran fleksibel PAYG.'
     }
   ];
 
@@ -1227,23 +1227,23 @@
                   <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
                   <span>
                     {pkg.category === 'vps'
-                      ? '1–6 Core CPU • 1–8 GB RAM • 20–160 GB NVMe'
-                      : `${pkg.cores} Core CPU • ${(pkg.ram_mb / 1024).toFixed(0)} GB RAM • ${pkg.storage_gb} GB SSD`}
+                      ? `${pkg.cores} Core CPU • ${pkg.ram_mb >= 1024 ? `${Number((pkg.ram_mb / 1024).toFixed(1))} GB` : `${pkg.ram_mb} MB`} RAM • ${pkg.storage_gb} GB Disk`
+                      : `${pkg.cores} Core CPU • ${pkg.ram_mb >= 1024 ? `${Number((pkg.ram_mb / 1024).toFixed(1))} GB` : `${pkg.ram_mb} MB`} RAM • ${pkg.storage_gb} GB SSD`}
                   </span>
                 </li>
                 <li class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
                   <span>
                     {pkg.category === 'vps'
-                      ? 'Akses root penuh (SSH Key & Cloud-Init)'
-                      : `Hingga ${pkg.max_databases} DB PostgreSQL & MySQL`}
+                      ? 'Akses SSH DNAT publik (SSH Key & Cloud-Init)'
+                      : `${pkg.max_websites ?? (pkg.id === 'menengah' ? 3 : 1)} Website • ${pkg.max_databases} DB PostgreSQL & MySQL`}
                   </span>
                 </li>
                 <li class="flex items-center gap-2.5">
                   <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" aria-hidden="true">check_circle</span>
                   <span>
                     {pkg.category === 'vps'
-                      ? 'Bayar fleksibel setelah VM aktif'
+                      ? 'Billing PAYG per jam & cap bulanan'
                       : 'Akses terminal sesuai otorisasi user'}
                   </span>
                 </li>

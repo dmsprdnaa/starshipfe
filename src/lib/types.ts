@@ -9,7 +9,7 @@ export type DeploymentStatus =
   | 'FAILED'
   | 'CANCELED';
 
-export type PlanType = 'hobby' | 'pemula' | 'menengah' | 'pro' | 'team';
+export type PlanType = 'hobby' | 'starter' | 'pemula' | 'menengah' | 'pro' | 'team';
 
 export type NodeStatus = 'ONLINE' | 'HEALTHY' | 'DEGRADED' | 'OFFLINE';
 
@@ -58,6 +58,10 @@ export interface VPSTemplate {
   id: string;
   label: string;
   template_id: number;
+  default_user?: string;
+  is_default?: boolean;
+  active?: boolean;
+  sort_order?: number;
 }
 
 export interface VPSInstance {
@@ -77,6 +81,16 @@ export interface VPSInstance {
   cloud_init_user?: string;
   ip_config?: string;
   nameserver?: string;
+  public_host?: string;
+  ssh_port?: number;
+  ssh_command?: string;
+  billing_mode?: string;
+  hourly_rate_idr?: number;
+  monthly_cap_idr?: number;
+  current_spend_idr?: number;
+  hours_billed?: number;
+  last_billed_at?: string;
+  billing_period_end?: string;
   payment_status: string;
   status: VPSStatus;
   active_job_id?: string;
@@ -181,6 +195,24 @@ export interface TerminalResult {
 
 export type DatabaseEngine = 'postgres' | 'mysql';
 
+export interface DatabaseQuota {
+  cpu_milli: number;
+  memory_mb: number;
+  disk_mb: number;
+  max_connections: number;
+}
+
+export interface DatabaseAddonPlan {
+  id: string;
+  name: string;
+  description: string;
+  price_idr: number;
+  hourly_rate_idr: number;
+  monthly_cap_idr: number;
+  quota: DatabaseQuota;
+  popular?: boolean;
+}
+
 export interface ManagedDatabase {
   id: string;
   user_id: string;
@@ -195,6 +227,19 @@ export interface ManagedDatabase {
   db_password?: string;
   connection_uri: string;
   storage_gb: number;
+  cpu_milli?: number;
+  memory_mb?: number;
+  disk_mb?: number;
+  max_connections?: number;
+  is_addon?: boolean;
+  addon_plan_id?: string;
+  billing_mode?: string;
+  hourly_rate_idr?: number;
+  monthly_cap_idr?: number;
+  current_spend_idr?: number;
+  hours_billed?: number;
+  last_billed_at?: string;
+  billing_period_end?: string;
   status: string;
   last_error?: string;
   created_at: string;
@@ -204,16 +249,43 @@ export interface ManagedDatabase {
 export interface UpdateDatabaseInput {
   name?: string;
   storage_gb?: number;
+  cpu_milli?: number;
+  memory_mb?: number;
+  disk_mb?: number;
+  max_connections?: number;
+  sync_plan_quota?: boolean;
+  addon_plan_id?: string;
   project_id?: string;
-  new_password?: string;
-  rotate_password?: boolean;
 }
 
 export interface DatabaseListResult {
   databases: ManagedDatabase[];
   quota_used: number;
   quota_max: number;
+  addon_count?: number;
   plan: string;
+  plan_quota?: DatabaseQuota;
+  addon_plans?: DatabaseAddonPlan[];
+}
+
+export interface DatabaseBillingTickResult {
+  database: ManagedDatabase;
+  hours_billed: number;
+  charged_idr: number;
+  cap_reached: boolean;
+  monthly_cap_idr: number;
+  current_spend_idr: number;
+  balance_idr: number;
+}
+
+export interface VPSBillingTickResult {
+  vps: VPSInstance;
+  hours_billed: number;
+  charged_idr: number;
+  cap_reached: boolean;
+  monthly_cap_idr: number;
+  current_spend_idr: number;
+  balance_idr: number;
 }
 
 export interface SQLColumnSchema {
@@ -264,6 +336,7 @@ export interface HostingPackage {
   ram_mb: number;
   cores: number;
   storage_gb: number;
+  max_websites?: number;
   max_databases: number;
   terminal_access: boolean;
   popular?: boolean;
@@ -600,24 +673,25 @@ export function formatIDR(amount: number): string {
 
 export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
   {
-    id: 'pemula',
-    name: 'Pemula / Pelajar / UMKM',
-    tagline: 'Cocok untuk project belajar, portofolio, landing page, dan website UMKM.',
+    id: 'starter',
+    name: 'Starter',
+    tagline: 'Cocok untuk project belajar, portofolio, landing page, dan 1 website UMKM.',
     category: 'hosting',
     price_idr: 20000,
     hourly_rate_idr: 28,
     monthly_cap_idr: 20000,
     billing_cycle_hours: 720,
-    ram_mb: 1024,
+    ram_mb: 512,
     cores: 1,
-    storage_gb: 5,
-    max_databases: 3,
+    storage_gb: 1,
+    max_websites: 1,
+    max_databases: 2,
     terminal_access: true
   },
   {
     id: 'menengah',
     name: 'Menengah',
-    tagline: 'Ideal untuk aplikasi fullstack, toko online, dan backend dengan kuota hingga 10 database.',
+    tagline: 'Ideal untuk hingga 3 website fullstack dan aplikasi dengan kuota 5 database.',
     category: 'hosting',
     price_idr: 45000,
     hourly_rate_idr: 63,
@@ -625,82 +699,55 @@ export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [
     billing_cycle_hours: 720,
     ram_mb: 2048,
     cores: 2,
-    storage_gb: 10,
-    max_databases: 10,
+    storage_gb: 5,
+    max_websites: 3,
+    max_databases: 5,
     terminal_access: true,
     popular: true
   },
   {
-    id: 'vps',
-    name: 'Cloud VPS',
-    tagline: 'Virtual machine terisolasi dengan akses root SSH penuh dan pilihan OS fleksibel.',
+    id: 'vps_120',
+    name: 'Cloud VPS Standard',
+    tagline: 'Virtual machine terisolasi dengan akses SSH DNAT publik dan pilihan OS dinamis.',
     category: 'vps',
     price_idr: 120000,
     hourly_rate_idr: 167,
     monthly_cap_idr: 120000,
     billing_cycle_hours: 720,
-    ram_mb: 4096,
-    cores: 4,
-    storage_gb: 40,
+    ram_mb: 1024,
+    cores: 1,
+    storage_gb: 15,
+    max_websites: 0,
     max_databases: 0,
     terminal_access: true,
-    billing_note: 'Bayar fleksibel setelah VM aktif'
+    billing_note: 'Bayar via saldo wallet atau per jam (PAYG)'
   }
 ];
 
 export const DEFAULT_VPS_PLANS: VPSPlan[] = [
   {
-    id: 'vps_nano',
-    name: 'VPS Nano',
-    description: 'Ringan untuk bot, staging API, tunnel, dan database pengembangan.',
-    cores: 1,
-    memory_mb: 1024,
-    disk_gb: 20,
-    bandwidth_tb: 1,
-    price_idr: 55000,
-    hourly_rate_idr: 77,
-    monthly_cap_idr: 55000
-  },
-  {
-    id: 'vps_starter',
-    name: 'VPS Starter',
-    description: 'Ideal untuk production backend Node/Go, PostgreSQL, atau Redis.',
-    cores: 2,
-    memory_mb: 2048,
-    disk_gb: 40,
-    bandwidth_tb: 2,
-    price_idr: 99000,
-    hourly_rate_idr: 138,
-    monthly_cap_idr: 99000
-  },
-  {
     id: 'vps_120',
     name: 'VPS Standard',
-    description: 'Performa seimbang untuk aplikasi produksi dan layanan multi-container.',
-    cores: 4,
-    memory_mb: 4096,
-    disk_gb: 40,
-    bandwidth_tb: 4,
+    description: '1 vCPU, 1 GB RAM, 15 GB NVMe disk dengan akses SSH DNAT publik dan cap bulanan.',
+    cores: 1,
+    memory_mb: 1024,
+    disk_gb: 15,
+    bandwidth_tb: 1,
     price_idr: 120000,
     hourly_rate_idr: 167,
     monthly_cap_idr: 120000,
     popular: true
-  },
-  {
-    id: 'vps_pro',
-    name: 'VPS Pro',
-    description: 'Node memori besar untuk workload produksi dengan trafik tinggi.',
-    cores: 6,
-    memory_mb: 8192,
-    disk_gb: 160,
-    bandwidth_tb: 8,
-    price_idr: 349000,
-    hourly_rate_idr: 485,
-    monthly_cap_idr: 349000
   }
 ];
 
 export const DEFAULT_VPS_TEMPLATES: VPSTemplate[] = [
-  { id: 'debian-13', label: 'Debian 13 (Trixie Cloud-Init)', template_id: 9000 },
-  { id: 'ubuntu-24.04', label: 'Ubuntu 24.04 LTS (Noble Cloud-Init)', template_id: 9001 }
+  {
+    id: 'debian-13',
+    label: 'Debian 13 (Trixie Cloud-Init)',
+    template_id: 9010,
+    default_user: 'debian',
+    is_default: true,
+    active: true,
+    sort_order: 1
+  }
 ];

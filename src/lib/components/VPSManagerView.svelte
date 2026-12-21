@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { starshipStore } from '../store.svelte';
-  import { formatIDR, isVPSTransitioning, type VPSPlan } from '../types';
+  import { formatIDR, isVPSTransitioning, type VPSPlan, type VPSTemplate } from '../types';
   import StatusBadge from './StatusBadge.svelte';
 
   let wizardStep = $state<1 | 2 | 3>(1);
@@ -10,13 +10,11 @@
   let template = $state('debian-13');
   let node = $state('belajar-proxmox');
   let cloudInitUser = $state('debian');
-  let ipConfig = $state('dhcp');
   let nameserver = $state('1.1.1.1');
   let sshKeyInput = $state(starshipStore.user?.default_ssh_key || '');
   let payAfterCreate = $state(true);
-  let paymentMethod = $state('wallet_balance');
-  let payMethodByVm = $state<Record<string, string>>({});
   let payingVmId = $state<string | null>(null);
+  let tickingVmId = $state<string | null>(null);
   let formError = $state('');
   let isPurchasing = $state(false);
   let showBuyForm = $state(true);
@@ -29,19 +27,39 @@
     if (!sshKeyInput && starshipStore.user?.default_ssh_key) {
       sshKeyInput = starshipStore.user.default_ssh_key;
     }
-    void Promise.allSettled([starshipStore.refreshVPSPlans(), starshipStore.refreshVPS()]);
+    void (async () => {
+      await Promise.allSettled([starshipStore.refreshVPSPlans(), starshipStore.refreshVPS()]);
+      const defaultTmpl =
+        starshipStore.vpsTemplates.find((t) => t.is_default) ?? starshipStore.vpsTemplates[0];
+      if (defaultTmpl) {
+        selectTemplate(defaultTmpl);
+      }
+      if (
+        !starshipStore.vpsPlans.some((p) => p.id === selectedPlanId) &&
+        starshipStore.vpsPlans[0]
+      ) {
+        selectedPlanId = starshipStore.vpsPlans[0].id;
+      }
+    })();
   });
 
-  function selectTemplate(nextTemplate: string) {
-    template = nextTemplate;
-    if (!cloudInitUser || cloudInitUser === 'debian' || cloudInitUser === 'ubuntu') {
-      cloudInitUser = nextTemplate.startsWith('ubuntu') ? 'ubuntu' : 'debian';
-    }
+  function selectTemplate(tmpl: VPSTemplate) {
+    template = tmpl.id;
+    cloudInitUser = tmpl.default_user?.trim() || (tmpl.id.startsWith('ubuntu') ? 'ubuntu' : 'debian');
   }
 
   function fillExampleKey() {
     sshKeyInput =
       'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleDevKeyForLocalTesting starship-dev@local';
+  }
+
+  async function copySSHCommand(cmd: string) {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      starshipStore.notify('Perintah SSH disalin ke clipboard.', 'success');
+    } catch {
+      starshipStore.notify('Gagal menyalin perintah SSH.', 'error');
+    }
   }
 
   async function handlePurchaseSubmit(e: SubmitEvent) {
@@ -69,9 +87,8 @@
       node: node.trim() || 'belajar-proxmox',
       ssh_keys: keys,
       cloud_init_user: cloudInitUser.trim() || 'debian',
-      ip_config: ipConfig.trim() || 'dhcp',
       nameserver: nameserver.trim() || '1.1.1.1',
-      payment_method: payAfterCreate ? 'postpay' : paymentMethod,
+      payment_method: payAfterCreate ? 'postpay' : 'wallet_balance',
       pay_after_create: payAfterCreate
     });
     isPurchasing = false;
@@ -88,8 +105,15 @@
   async function handlePayUnpaidVM(vpsId: string) {
     if (payingVmId) return;
     payingVmId = vpsId;
-    await starshipStore.payVPS(vpsId, payMethodByVm[vpsId] || 'wallet_balance');
+    await starshipStore.payVPS(vpsId, 'wallet_balance');
     payingVmId = null;
+  }
+
+  async function handleTickVPS(vpsId: string) {
+    if (tickingVmId) return;
+    tickingVmId = vpsId;
+    await starshipStore.tickVPSUsage(vpsId, 1);
+    tickingVmId = null;
   }
 
   function formatTime(iso: string): string {
@@ -202,12 +226,31 @@
                 <div class="font-mono font-bold text-neutral-dark mt-0.5">{vm.disk_gb} GB</div>
               </div>
               <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
-                <div class="text-neutral-secondary">IP Address</div>
+                <div class="text-neutral-secondary">IP Privat</div>
                 <div class="font-mono font-bold text-neutral-dark mt-0.5 truncate">
                   {vm.ip_address || 'Menunggu...'}
                 </div>
               </div>
             </div>
+
+            {#if vm.ssh_command || (vm.public_host && vm.ssh_port)}
+              {@const sshCmd = vm.ssh_command || `ssh ${vm.cloud_init_user || 'debian'}@${vm.public_host} -p ${vm.ssh_port}`}
+              <div class="p-3 rounded-2xl bg-slate-900 text-slate-100 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Akses SSH Publik (DNAT {vm.public_host}:{vm.ssh_port})
+                  </div>
+                  <code class="font-mono text-emerald-300 break-all">{sshCmd}</code>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => copySSHCommand(sshCmd)}
+                  class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                >
+                  Salin SSH
+                </button>
+              </div>
+            {/if}
 
             {#if vm.active_job_id || vm.active_step}
               <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -228,8 +271,13 @@
 
             <div class="text-[11px] font-mono text-neutral-secondary flex flex-wrap gap-x-4 gap-y-1">
               <span>ciuser: <strong class="text-neutral-dark">{vm.cloud_init_user || 'debian'}</strong></span>
-              <span>ipconfig: <strong class="text-neutral-dark">{vm.ip_config || 'dhcp'}</strong></span>
               <span>dns: <strong class="text-neutral-dark">{vm.nameserver || '1.1.1.1'}</strong></span>
+              {#if vm.hourly_rate_idr}
+                <span>
+                  PAYG: <strong class="text-neutral-dark">{formatIDR(vm.hourly_rate_idr)}/jam</strong>
+                  • {formatIDR(vm.current_spend_idr ?? 0)} / {formatIDR(vm.monthly_cap_idr ?? vm.price_idr)} ({vm.hours_billed ?? 0} jam)
+                </span>
+              {/if}
             </div>
 
             {#if vm.status === 'pending_payment' || vm.payment_status === 'unpaid'}
@@ -238,35 +286,39 @@
                   <div>
                     <div class="text-xs font-extrabold text-amber-950">Menunggu Pembayaran VM/VPS</div>
                     <p class="text-[11px] text-amber-800">
-                      Selesaikan pembayaran {formatIDR(vm.price_idr)} untuk mengirim job <code class="font-mono">vps.create</code> ke Redis Streams.
+                      Selesaikan pembayaran {formatIDR(vm.price_idr)} dari Saldo Wallet ({formatIDR(starshipStore.walletBalance)}) untuk mengirim job <code class="font-mono">vps.create</code> ke Redis Streams.
                     </p>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label={`Metode bayar untuk ${vm.name}`}
-                    bind:value={payMethodByVm[vm.id]}
-                    class="px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-bold text-neutral-dark"
-                  >
-                    <option value="wallet_balance">Saldo Wallet ({formatIDR(starshipStore.walletBalance)})</option>
-                    <option value="qris">QRIS Instan (Demo)</option>
-                  </select>
                   <button
                     type="button"
                     disabled={payingVmId === vm.id}
                     onclick={() => handlePayUnpaidVM(vm.id)}
                     class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {payingVmId === vm.id ? 'Memproses...' : `Bayar ${formatIDR(vm.price_idr)} & Provision`}
+                    {payingVmId === vm.id ? 'Memproses...' : `Bayar Saldo ${formatIDR(vm.price_idr)} & Provision`}
                   </button>
                 </div>
               </div>
             {/if}
 
             <div class="pt-3 border-t border-neutral-border flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs font-bold text-neutral-dark font-mono tabular-nums">
-                {formatIDR(vm.price_idr)}/bln
-              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-neutral-dark font-mono tabular-nums">
+                  {formatIDR(vm.price_idr)}/bln
+                </span>
+                {#if (vm.hourly_rate_idr ?? 0) > 0 && vm.status !== 'pending_payment'}
+                  <button
+                    type="button"
+                    disabled={tickingVmId === vm.id}
+                    onclick={() => handleTickVPS(vm.id)}
+                    class="px-2 py-0.5 rounded-lg border border-neutral-border bg-neutral-subtle hover:border-brand-red text-[10px] font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
+                  >
+                    {tickingVmId === vm.id ? '...' : '+1 Jam Tick'}
+                  </button>
+                {/if}
+              </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
@@ -373,11 +425,16 @@
                     <span class="text-xl font-extrabold text-neutral-dark font-mono tabular-nums">{formatIDR(plan.price_idr)}</span>
                     <span class="text-[11px] text-neutral-secondary">/bln</span>
                   </div>
+                  {#if plan.hourly_rate_idr}
+                    <div class="text-[11px] font-mono font-bold text-emerald-700 mt-0.5">
+                      PAYG {formatIDR(plan.hourly_rate_idr)}/jam
+                    </div>
+                  {/if}
                   <p class="mt-2 text-xs text-neutral-secondary leading-relaxed">{plan.description}</p>
                 </div>
 
                 <div class="pt-3 border-t border-neutral-border space-y-1 text-xs font-mono text-neutral-dark">
-                  <div>{plan.cores} vCPU • {(plan.memory_mb / 1024).toFixed(0)} GB RAM</div>
+                  <div>{plan.cores} vCPU • {plan.memory_mb >= 1024 ? `${Number((plan.memory_mb / 1024).toFixed(1))} GB` : `${plan.memory_mb} MB`} RAM</div>
                   <div>{plan.disk_gb} GB NVMe • {plan.bandwidth_tb} TB BW</div>
                 </div>
               </button>
@@ -419,14 +476,14 @@
             </button>
           </div>
         {:else if wizardStep === 2}
-          <!-- Step 2: Pilih Image (Debian 13 / Ubuntu 24.04) -->
+          <!-- Step 2: Pilih Image (Dinamis dari Proxmox Templates) -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4" role="radiogroup" aria-label="Pilih OS Image">
             {#each starshipStore.vpsTemplates as tmpl (tmpl.id)}
               <button
                 type="button"
                 role="radio"
                 aria-checked={template === tmpl.id}
-                onclick={() => selectTemplate(tmpl.id)}
+                onclick={() => selectTemplate(tmpl)}
                 class="p-5 rounded-2xl border-2 text-left transition-all cursor-pointer space-y-2 {template === tmpl.id
                   ? 'border-brand-red bg-brand-red-subtle/25 shadow-subtle'
                   : 'border-neutral-border bg-white hover:border-slate-300'}"
@@ -434,11 +491,11 @@
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-base font-extrabold text-neutral-dark">{tmpl.label}</span>
                   <span class="px-2.5 py-0.5 rounded-full bg-neutral-subtle border border-neutral-border font-mono text-[11px] font-bold text-neutral-dark">
-                    VMID Template {tmpl.template_id}
+                    Template #{tmpl.template_id}
                   </span>
                 </div>
                 <p class="text-xs text-neutral-secondary">
-                  Siap untuk cloud-init otomatis, OpenSSH server aktif, dan qemu-guest-agent terpasang.
+                  Cloud-Init user default: <code class="font-mono text-neutral-dark">{tmpl.default_user || 'debian'}</code> • OpenSSH &amp; qemu-guest-agent siap pakai.
                 </p>
               </button>
             {/each}
@@ -465,7 +522,7 @@
           <!-- Step 3: Konfigurasi Cloud-Init & Summary -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div class="lg:col-span-7 space-y-4">
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="vps-ciuser" class="block text-xs font-bold text-neutral-dark mb-1.5">Cloud-Init User</label>
                   <input
@@ -473,16 +530,6 @@
                     type="text"
                     bind:value={cloudInitUser}
                     placeholder="debian"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark"
-                  />
-                </div>
-                <div>
-                  <label for="vps-ipconfig" class="block text-xs font-bold text-neutral-dark mb-1.5">IP Config</label>
-                  <input
-                    id="vps-ipconfig"
-                    type="text"
-                    bind:value={ipConfig}
-                    placeholder="dhcp"
                     class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark"
                   />
                 </div>
@@ -497,6 +544,9 @@
                   />
                 </div>
               </div>
+              <p class="text-[11px] text-neutral-secondary bg-neutral-subtle border border-neutral-border rounded-xl px-3 py-2">
+                IP privat statis &amp; port SSH publik DNAT (<code class="font-mono">ssh_port</code>) dialokasikan otomatis oleh worker saat provisioning.
+              </p>
 
               <div>
                 <div class="flex items-center justify-between gap-2 mb-1.5">
@@ -532,16 +582,8 @@
                 </label>
 
                 {#if !payAfterCreate}
-                  <div class="pt-1">
-                    <label for="vps-payment" class="block text-[11px] font-bold text-neutral-secondary mb-1">Metode Pembayaran Langsung</label>
-                    <select
-                      id="vps-payment"
-                      bind:value={paymentMethod}
-                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-neutral-border text-xs font-bold text-neutral-dark"
-                    >
-                      <option value="wallet_balance">Saldo Wallet ({formatIDR(starshipStore.walletBalance)})</option>
-                      <option value="qris">QRIS Instan (Simulasi Paid)</option>
-                    </select>
+                  <div class="pt-1 text-xs text-neutral-secondary font-medium">
+                    Pembayaran langsung memotong <strong class="text-neutral-dark">Saldo Wallet</strong> ({formatIDR(starshipStore.walletBalance)}).
                   </div>
                 {/if}
               </div>
@@ -573,12 +615,12 @@
                   </div>
                   <div class="flex justify-between">
                     <span class="text-neutral-secondary">Cloud-Init</span>
-                    <span class="font-mono text-neutral-dark">{cloudInitUser} • {ipConfig} • {nameserver}</span>
+                    <span class="font-mono text-neutral-dark">{cloudInitUser} • IP Otomatis • {nameserver}</span>
                   </div>
                   <div class="flex justify-between">
                     <span class="text-neutral-secondary">Komputasi</span>
                     <span class="font-mono text-neutral-dark">
-                      {selectedPlan.cores} vCPU • {(selectedPlan.memory_mb / 1024).toFixed(0)} GB • {selectedPlan.disk_gb} GB
+                      {selectedPlan.cores} vCPU • {selectedPlan.memory_mb >= 1024 ? `${Number((selectedPlan.memory_mb / 1024).toFixed(1))} GB` : `${selectedPlan.memory_mb} MB`} • {selectedPlan.disk_gb} GB
                     </span>
                   </div>
                   <div class="pt-3 border-t border-neutral-border flex items-baseline justify-between">

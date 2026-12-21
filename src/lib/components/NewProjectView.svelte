@@ -11,10 +11,12 @@
 
   let {
     onCancel,
-    onDeployed
+    onDeployed,
+    onUpgradePlan
   }: {
     onCancel: () => void;
     onDeployed: (projectId: string, deploymentId?: string) => void;
+    onUpgradePlan?: () => void;
   } = $props();
 
   let sourceTab = $state<'github' | 'upload' | 'url'>('github');
@@ -34,6 +36,10 @@
   let envVars = $state<Record<string, string>>({});
   let envHasError = $state(false);
   let formError = $state('');
+  let isQuotaLimitError = $derived(
+    Boolean(formError) &&
+      /(kuota|batas|maks|limit|website|upgrade)/i.test(formError)
+  );
   let isSubmitting = $state(false);
 
   onMount(() => {
@@ -425,9 +431,22 @@
       </div>
 
       {#if formError}
-        <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 flex items-start gap-2.5">
-          <span class="material-symbols-outlined text-[18px] flex-shrink-0" aria-hidden="true">error</span>
-          <span>{formError}</span>
+        <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 space-y-2">
+          <div class="flex items-start gap-2.5">
+            <span class="material-symbols-outlined text-[18px] flex-shrink-0" aria-hidden="true">error</span>
+            <span>{formError}</span>
+          </div>
+          {#if isQuotaLimitError && onUpgradePlan}
+            <div class="pl-7">
+              <button
+                type="button"
+                onclick={onUpgradePlan}
+                class="px-3 py-1 rounded-lg bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
+              >
+                Upgrade Paket Hosting →
+              </button>
+            </div>
+          {/if}
         </div>
       {/if}
 

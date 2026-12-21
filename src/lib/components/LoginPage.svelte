@@ -190,7 +190,7 @@
       <p class="mt-1.5 text-sm text-neutral-secondary">
         {panelMode === 'signin'
           ? 'Masuk ke akun StarShip kamu menggunakan GitHub, Google, atau email.'
-          : 'Daftar akun baru ke database StarShip (mulai dari paket Pemula 20rb atau kelola VPS).'}
+          : 'Daftar akun baru ke database StarShip (mulai dari paket Starter 20rb atau kelola VPS).'}
       </p>
     </div>
 

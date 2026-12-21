@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { starshipStore } from '../store.svelte';
-  import type {
-    DatabaseEngine,
-    ManagedDatabase,
-    SQLExecutionResult,
-    SQLTableSummary,
-    UpdateDatabaseInput
+  import {
+    formatIDR,
+    type DatabaseEngine,
+    type ManagedDatabase,
+    type SQLExecutionResult,
+    type SQLTableSummary,
+    type UpdateDatabaseInput
   } from '../types';
   import StatusBadge from './StatusBadge.svelte';
 
@@ -14,8 +15,11 @@
   let engine = $state<DatabaseEngine>('postgres');
   let projectId = $state('');
   let storageGb = $state(1);
+  let selectedAddonPlanId = $state<string>('');
+  let billingMode = $state<'payg' | 'monthly'>('payg');
   let formError = $state('');
   let isCreating = $state(false);
+  let tickingDbId = $state<string | null>(null);
   let revealPasswords = $state<Record<string, boolean>>({});
   let attachTargets = $state<Record<string, string>>({});
   let redeployNoticeByDb = $state<Record<string, string>>({});
@@ -25,8 +29,8 @@
   let editName = $state('');
   let editStorageGb = $state(1);
   let editProjectId = $state('');
-  let editPasswordMode = $state<'keep' | 'rotate' | 'manual'>('keep');
-  let editNewPassword = $state('');
+  let editSyncPlanQuota = $state(false);
+  let editAddonPlanId = $state('');
   let editError = $state('');
   let isSavingEdit = $state(false);
 
@@ -45,12 +49,18 @@
   let editorTextarea = $state<HTMLTextAreaElement | null>(null);
 
   let databasePlaceholderSlots = $derived.by(() => {
-    const count = Math.max(1, Math.min(starshipStore.databaseQuotaMax || 3, 3));
+    const count = Math.max(1, Math.min(starshipStore.databaseQuotaMax || 2, 5));
     return Array.from({ length: count }, (_, idx) => idx + 1);
   });
 
   let activePlan = $derived(
-    (starshipStore.billing?.subscription?.plan || starshipStore.dashboardStats?.active_plan || 'pemula').toUpperCase()
+    (starshipStore.billing?.subscription?.plan || starshipStore.dashboardStats?.active_plan || 'starter').toUpperCase()
+  );
+  let isBundledFull = $derived(
+    starshipStore.databaseQuotaMax > 0 && starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax
+  );
+  let selectedAddonPlan = $derived(
+    starshipStore.databaseAddonPlans.find((p) => p.id === selectedAddonPlanId) ?? null
   );
   let quotaPct = $derived(
     starshipStore.databaseQuotaMax > 0
@@ -78,7 +88,7 @@
   });
 
   onMount(() => {
-    void starshipStore.refreshDatabases();
+    void Promise.allSettled([starshipStore.refreshDatabases(), starshipStore.refreshDatabasePlans()]);
   });
 
   async function handleCreateDB(e: SubmitEvent) {
@@ -92,13 +102,24 @@
       return;
     }
 
+    if (isBundledFull && !selectedAddonPlanId) {
+      formError = 'Kuota DB bawaan paket sudah penuh. Pilih Paket Add-On DBaaS di bawah atau upgrade paket hosting.';
+      return;
+    }
+
     isCreating = true;
     const res = await starshipStore.createDatabase({
       name: cleanName,
       engine,
       version: engine === 'postgres' ? '17' : '8.0',
       project_id: projectId || undefined,
-      storage_gb: Number(storageGb) || 1
+      storage_gb: Number(storageGb) || 1,
+      ...(selectedAddonPlanId
+        ? {
+            addon_plan_id: selectedAddonPlanId,
+            billing_mode: billingMode
+          }
+        : {})
     });
     isCreating = false;
 
@@ -109,6 +130,7 @@
 
     name = '';
     projectId = '';
+    selectedAddonPlanId = '';
     if (res.db) {
       await openSQLEditor(res.db);
     }
@@ -258,8 +280,8 @@
     editName = db.name;
     editStorageGb = db.storage_gb || 1;
     editProjectId = db.project_id ?? '';
-    editPasswordMode = 'keep';
-    editNewPassword = '';
+    editSyncPlanQuota = false;
+    editAddonPlanId = db.addon_plan_id ?? '';
     editError = '';
   }
 
@@ -299,14 +321,11 @@
       payload.project_id = editProjectId;
     }
 
-    if (editPasswordMode === 'rotate') {
-      payload.rotate_password = true;
-    } else if (editPasswordMode === 'manual') {
-      if (editNewPassword.length < 8) {
-        editError = 'Password baru minimal 8 karakter.';
-        return;
-      }
-      payload.new_password = editNewPassword;
+    if (editSyncPlanQuota) {
+      payload.sync_plan_quota = true;
+    }
+    if (editAddonPlanId && editAddonPlanId !== (editingDb.addon_plan_id ?? '')) {
+      payload.addon_plan_id = editAddonPlanId;
     }
 
     if (Object.keys(payload).length === 0) {
@@ -325,8 +344,7 @@
     }
 
     const projectChanged = editProjectId !== prevProjectId;
-    const passwordChanged = editPasswordMode !== 'keep';
-    if (res.db && (projectChanged || (passwordChanged && (res.db.project_id || prevProjectId)))) {
+    if (res.db && projectChanged) {
       redeployNoticeByDb = {
         ...redeployNoticeByDb,
         [res.db.id]:
@@ -337,6 +355,13 @@
     }
 
     editingDb = null;
+  }
+
+  async function handleTickDatabase(dbId: string) {
+    if (tickingDbId) return;
+    tickingDbId = dbId;
+    await starshipStore.tickDatabaseUsage(dbId, 1);
+    tickingDbId = null;
   }
 
   async function handleAttachProject(dbId: string) {
@@ -380,11 +405,19 @@
         </div>
         <div class="text-sm sm:text-base font-extrabold text-neutral-dark tabular-nums whitespace-nowrap mt-0.5">
           {starshipStore.databaseQuotaUsed} / {starshipStore.databaseQuotaMax} DB
+          {#if starshipStore.databaseAddonCount > 0}
+            <span class="text-xs font-mono font-bold text-brand-red">
+              + {starshipStore.databaseAddonCount} Add-On
+            </span>
+          {/if}
         </div>
       </div>
       <button
         type="button"
-        onclick={() => starshipStore.refreshDatabases()}
+        onclick={() => {
+          void starshipStore.refreshDatabases();
+          void starshipStore.refreshDatabasePlans();
+        }}
         disabled={starshipStore.isLoadingDatabases}
         aria-label="Refresh daftar database"
         class="w-9 h-9 inline-flex items-center justify-center shrink-0 rounded-xl border border-neutral-border hover:bg-neutral-subtle text-neutral-dark cursor-pointer disabled:opacity-50 transition-colors"
@@ -404,8 +437,13 @@
       <div>
         <h2 class="text-lg font-extrabold text-neutral-dark">Buat Database Baru</h2>
         <p class="text-xs text-neutral-secondary mt-1">
-          Paket Pemula mendapat hingga 3 DB, Menengah hingga 10 DB.
+          Starter mendapat 2 DB bawaan, Menengah 5 DB, atau tambah Add-On DBaaS terpisah per database.
         </p>
+        {#if starshipStore.databasePlanQuota}
+          <p class="text-[11px] font-mono text-neutral-secondary mt-1.5 bg-neutral-subtle border border-neutral-border rounded-xl px-2.5 py-1.5">
+            Spec bawaan: {starshipStore.databasePlanQuota.cpu_milli}m CPU • {starshipStore.databasePlanQuota.memory_mb} MB RAM • {Math.max(1, Math.round(starshipStore.databasePlanQuota.disk_mb / 1024))} GB Disk • {starshipStore.databasePlanQuota.max_connections} conn
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
@@ -498,16 +536,81 @@
         </div>
       </div>
 
+      {#if starshipStore.databaseAddonPlans.length > 0}
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="db-addon-plan" class="block text-xs font-bold text-neutral-dark">Sumber Kuota / Add-On DBaaS</label>
+            {#if isBundledFull}
+              <span class="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                Kuota Bawaan Penuh
+              </span>
+            {/if}
+          </div>
+          <select
+            id="db-addon-plan"
+            bind:value={selectedAddonPlanId}
+            class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
+          >
+            <option value="" disabled={isBundledFull}>
+              {isBundledFull
+                ? 'Kuota Bawaan Paket (Penuh — pilih Add-On di bawah)'
+                : `Kuota Bawaan Paket ${activePlan} (Gratis dalam paket)`}
+            </option>
+            {#each starshipStore.databaseAddonPlans as addon (addon.id)}
+              <option value={addon.id}>
+                Add-On {addon.name} • {formatIDR(addon.hourly_rate_idr)}/jam (Cap {formatIDR(addon.monthly_cap_idr)}/bln)
+              </option>
+            {/each}
+          </select>
+
+          {#if selectedAddonPlan}
+            <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-neutral-dark">{selectedAddonPlan.name}</span>
+                <span class="font-mono font-bold text-brand-red">
+                  {formatIDR(selectedAddonPlan.hourly_rate_idr)}/jam • Maks. {formatIDR(selectedAddonPlan.monthly_cap_idr)}/bln
+                </span>
+              </div>
+              <div class="font-mono text-[11px] text-neutral-secondary">
+                {selectedAddonPlan.quota.cpu_milli}m CPU • {selectedAddonPlan.quota.memory_mb} MB RAM • {Math.max(1, Math.round(selectedAddonPlan.quota.disk_mb / 1024))} GB Disk • {selectedAddonPlan.quota.max_connections} conn
+              </div>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onclick={() => (billingMode = 'payg')}
+                  class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer {billingMode === 'payg'
+                    ? 'border-brand-red bg-white text-brand-red'
+                    : 'border-neutral-border text-neutral-secondary'}"
+                >
+                  PAYG ({formatIDR(selectedAddonPlan.hourly_rate_idr)}/jam)
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (billingMode = 'monthly')}
+                  class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer {billingMode === 'monthly'
+                    ? 'border-brand-red bg-white text-brand-red'
+                    : 'border-neutral-border text-neutral-secondary'}"
+                >
+                  Bulanan ({formatIDR(selectedAddonPlan.price_idr)})
+                </button>
+              </div>
+            </div>
+          {/if}
+        </div>
+      {/if}
+
       <button
         type="submit"
-        disabled={isCreating || starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax}
+        disabled={isCreating || (isBundledFull && !selectedAddonPlanId)}
         class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer"
       >
         {isCreating
           ? 'Menyiapkan Database...'
-          : starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax
-            ? 'Kuota Database Penuh (Upgrade Paket)'
-            : `Buat ${engine === 'postgres' ? 'PostgreSQL' : 'MySQL'} Database`}
+          : isBundledFull && !selectedAddonPlanId
+            ? 'Kuota Bawaan Penuh — Pilih Add-On'
+            : selectedAddonPlan
+              ? `Buat DB Add-On (${selectedAddonPlan.name})`
+              : `Buat ${engine === 'postgres' ? 'PostgreSQL' : 'MySQL'} Database`}
       </button>
     </form>
 
@@ -562,7 +665,7 @@
           <article class="bg-white rounded-3xl border {selectedDb?.id === db.id ? 'border-brand-red' : 'border-neutral-border'} p-6 shadow-subtle space-y-4 transition-colors">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <h3 class="text-base font-extrabold text-neutral-dark font-mono">{db.name}</h3>
                   <span
                     class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase font-mono border {db.engine === 'postgres'
@@ -571,9 +674,17 @@
                   >
                     {db.engine} {db.version}
                   </span>
+                  {#if db.is_addon}
+                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono bg-purple-50 text-purple-900 border border-purple-200">
+                      Add-On {db.addon_plan_id || 'DBaaS'}
+                    </span>
+                  {/if}
                 </div>
                 <p class="text-xs font-mono text-neutral-secondary mt-1">
                   {db.host}:{db.port} • schema <strong class="text-neutral-dark">{db.db_name}</strong> • {db.storage_gb} GB
+                  {#if db.cpu_milli || db.memory_mb || db.max_connections}
+                    • {db.cpu_milli ?? 250}m CPU • {db.memory_mb ?? 256} MB • {db.max_connections ?? 20} conn
+                  {/if}
                 </p>
               </div>
 
@@ -603,12 +714,12 @@
             {#if db.status === 'provisioning'}
               <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-semibold text-amber-900">
                 <span class="material-symbols-outlined text-[17px] animate-spin text-amber-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
-                <span>Job <code class="font-mono">db.create</code> dikirim ke Redis <code class="font-mono">serverless:cmd</code> — menunggu worker Data Plane membuat database &amp; user...</span>
+                <span>Job <code class="font-mono">dbaas.create</code> dikirim ke Redis <code class="font-mono">dbaas:cmd</code> — menunggu worker DBaaS membuat database &amp; kredensial...</span>
               </div>
             {:else if db.status === 'updating'}
               <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex items-center gap-2.5 text-xs font-semibold text-blue-900">
                 <span class="material-symbols-outlined text-[17px] animate-spin text-blue-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
-                <span>Job <code class="font-mono">db.update</code> dikirim ke Redis <code class="font-mono">serverless:cmd</code> — menunggu worker Data Plane memperbarui password atau kapasitas database...</span>
+                <span>Job <code class="font-mono">dbaas.upgrade</code> dikirim ke Redis <code class="font-mono">dbaas:cmd</code> — menunggu worker DBaaS memperbarui spesifikasi &amp; kuota database...</span>
               </div>
             {:else if db.status === 'error'}
               <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs">
@@ -699,6 +810,23 @@
               </button>
             </div>
 
+            {#if db.is_addon && (db.hourly_rate_idr ?? 0) > 0}
+              <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="font-mono text-neutral-secondary">
+                  PAYG Add-On: <strong class="text-neutral-dark">{formatIDR(db.hourly_rate_idr ?? 0)}/jam</strong> •
+                  Terpakai <strong class="text-neutral-dark">{formatIDR(db.current_spend_idr ?? 0)}</strong> / {formatIDR(db.monthly_cap_idr ?? 0)} ({db.hours_billed ?? 0} jam)
+                </div>
+                <button
+                  type="button"
+                  disabled={tickingDbId === db.id}
+                  onclick={() => handleTickDatabase(db.id)}
+                  class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
+                >
+                  {tickingDbId === db.id ? '...' : '+1 Jam Tick'}
+                </button>
+              </div>
+            {/if}
+
             {#if redeployNoticeByDb[db.id]}
               <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950 font-medium">
                 <span class="material-symbols-outlined text-[16px] text-amber-700 flex-shrink-0 mt-0.5" aria-hidden="true">info</span>
@@ -707,7 +835,7 @@
             {:else if linkedProject}
               <p class="text-[11px] text-neutral-secondary flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[14px] text-neutral-secondary flex-shrink-0" aria-hidden="true">tips_and_updates</span>
-                <span>Setelah attach, mengganti password DB, atau detach, klik <strong class="text-neutral-dark">Redeploy</strong> pada project <strong class="text-neutral-dark">{linkedProject.name}</strong> agar container memakai env terbaru.</span>
+                <span>Setelah attach, resize kuota, atau detach, klik <strong class="text-neutral-dark">Redeploy</strong> pada project <strong class="text-neutral-dark">{linkedProject.name}</strong> agar container memakai env terbaru.</span>
               </p>
             {/if}
           </article>
@@ -750,7 +878,7 @@
           </select>
 
           <span
-            class="px-3 py-1.5 rounded-xl border font-mono text-[11px] font-bold {engineMode.startsWith('redis-live')
+            class="px-3 py-1.5 rounded-xl border font-mono text-[11px] font-bold {engineMode.startsWith('direct-') || engineMode.startsWith('redis-live')
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-neutral-subtle border-neutral-border text-neutral-dark'}"
           >
@@ -1095,62 +1223,35 @@
           </p>
         </div>
 
-        <div class="space-y-2.5 pt-1">
-          <span class="block text-xs font-bold text-neutral-dark">Password Database (Opsional)</span>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Mode perubahan password database">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={editPasswordMode === 'keep'}
-              onclick={() => (editPasswordMode = 'keep')}
-              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'keep'
-                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
-                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
+        {#if starshipStore.databaseAddonPlans.length > 0}
+          <div>
+            <label for="edit-db-addon" class="block text-xs font-bold text-neutral-dark mb-1.5">Upgrade ke Paket Add-On DBaaS (Opsional)</label>
+            <select
+              id="edit-db-addon"
+              bind:value={editAddonPlanId}
+              class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
             >
-              Tetap sama
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={editPasswordMode === 'rotate'}
-              onclick={() => (editPasswordMode = 'rotate')}
-              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'rotate'
-                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
-                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
-            >
-              Rotate acak
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={editPasswordMode === 'manual'}
-              onclick={() => (editPasswordMode = 'manual')}
-              class="px-3 py-2 rounded-xl border text-xs font-bold text-left cursor-pointer transition-colors {editPasswordMode === 'manual'
-                ? 'border-brand-red bg-brand-red-subtle/25 text-neutral-dark'
-                : 'border-neutral-border bg-white text-neutral-secondary hover:bg-neutral-subtle'}"
-            >
-              Isi manual
-            </button>
+              <option value="">Tetap ({editingDb.addon_plan_id || 'Kuota Paket Bawaan'})</option>
+              {#each starshipStore.databaseAddonPlans as addon (addon.id)}
+                <option value={addon.id}>
+                  {addon.name} • {addon.quota.cpu_milli}m CPU / {addon.quota.memory_mb}MB RAM / {Math.max(1, Math.round(addon.quota.disk_mb / 1024))}GB ({formatIDR(addon.hourly_rate_idr)}/jam)
+                </option>
+              {/each}
+            </select>
           </div>
+        {/if}
 
-          {#if editPasswordMode === 'rotate'}
-            <p class="text-[11px] text-neutral-secondary bg-neutral-subtle border border-neutral-border rounded-xl px-3 py-2">
-              Backend akan membuat password acak baru dan mengirim job <code class="font-mono">db.update</code> ke Redis.
-            </p>
-          {:else if editPasswordMode === 'manual'}
-            <div>
-              <label for="edit-db-password" class="sr-only">Password baru (minimal 8 karakter)</label>
-              <input
-                id="edit-db-password"
-                type="password"
-                bind:value={editNewPassword}
-                minlength="8"
-                placeholder="Minimal 8 karakter"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
-              />
-            </div>
-          {/if}
-        </div>
+        <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-neutral-subtle border border-neutral-border text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            bind:checked={editSyncPlanQuota}
+            class="w-4 h-4 mt-0.5 rounded accent-brand-red"
+          />
+          <span>
+            <strong class="block text-neutral-dark">Sinkronkan Kuota dengan Paket Aktif (<code class="font-mono">sync_plan_quota</code>)</strong>
+            <span class="text-[11px] text-neutral-secondary">Kirim job <code class="font-mono">dbaas.upgrade</code> untuk menyesuaikan limit CPU, RAM, &amp; koneksi database ini ke paket akun terbaru.</span>
+          </span>
+        </label>
 
         <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-border">
           <button

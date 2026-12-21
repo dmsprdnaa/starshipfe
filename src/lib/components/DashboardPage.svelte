@@ -14,6 +14,7 @@
     isVPSTransitioning,
     type Deployment,
     type Framework,
+    type HostingPackage,
     type PlanType,
     type Project
   } from '../types';
@@ -45,7 +46,6 @@
   } = $props();
 
   const frameworkKeys = Object.keys(FRAMEWORK_META) as Framework[];
-  const planKeys: PlanType[] = ['pemula', 'menengah', 'hobby', 'pro', 'team'];
   const HEALTH_STATUS_LABELS: Record<typeof starshipStore.healthState, string> = {
     online: 'Layanan terhubung',
     checking: 'Memeriksa koneksi...',
@@ -184,14 +184,8 @@
   let selectedProjectId = $state<string | null>(null);
   let selectedDeploymentId = $state<string | null>(null);
   let previewTarget = $state<{ project: Project; deployment?: Deployment } | null>(null);
-  let checkoutUrl = $state('');
 
-  // Top up & package state
-  const idrIntegerFormatter = new Intl.NumberFormat('id-ID');
-  let topupAmount = $state<number>(50000);
-  let topupAmountDisplay = $state<string>(idrIntegerFormatter.format(50000));
-  let topupMethod = $state<string>('qris');
-  let isToppingUp = $state(false);
+  // Billing & package state
   let subscribingPlanId = $state<string | null>(null);
   let isTickingUsage = $state(false);
 
@@ -324,14 +318,20 @@
     })
   );
 
-  let currentPlan = $derived<PlanType>(starshipStore.billing?.subscription?.plan ?? 'pemula');
+  let currentPlan = $derived<PlanType>(starshipStore.billing?.subscription?.plan ?? 'starter');
   let minutesLimit = $derived<number | null>(currentPlan === 'hobby' ? 100 : null);
   let minutesUsed = $derived(starshipStore.billing?.usage?.build_minutes_used ?? 0);
   let bandwidthGb = $derived(
     Number(((starshipStore.billing?.usage?.bandwidth_bytes ?? 0) / (1024 * 1024 * 1024)).toFixed(2))
   );
   let bandwidthLimitGb = $derived(
-    currentPlan === 'pemula' ? 50 : currentPlan === 'menengah' ? 200 : currentPlan === 'hobby' ? 50 : 500
+    currentPlan === 'starter' || currentPlan === 'pemula'
+      ? 50
+      : currentPlan === 'menengah'
+        ? 200
+        : currentPlan === 'hobby'
+          ? 50
+          : 500
   );
   let quotaPct = $derived(
     minutesLimit ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0
@@ -383,7 +383,7 @@
     {
       id: 'action-topup',
       group: 'Aksi Cepat',
-      label: 'Top Up Saldo / Ubah Paket',
+      label: 'Dompet & Paket Hosting',
       meta: `Paket ${currentPlan.toUpperCase()} • ${formatIDR(starshipStore.walletBalance)}`,
       icon: 'account_balance_wallet',
       action: () => switchTab('billing')
@@ -578,65 +578,22 @@
     onNavigate('landing');
   }
 
-  function setTopupAmount(amount: number) {
-    topupAmount = amount;
-    topupAmountDisplay = amount > 0 ? idrIntegerFormatter.format(amount) : '';
+  function isPlanMatch(pkgId: string, active: string): boolean {
+    if (pkgId === active) return true;
+    return (
+      (pkgId === 'starter' && active === 'pemula') ||
+      (pkgId === 'pemula' && active === 'starter')
+    );
   }
 
-  function handleTopupInput(e: Event & { currentTarget: HTMLInputElement }) {
-    const input = e.currentTarget;
-    const raw = input.value;
-    const selectionStart = input.selectionStart ?? raw.length;
-    const digitsBeforeCursor = raw.slice(0, selectionStart).replace(/\D/g, '').length;
-    const digits = raw.replace(/\D/g, '').slice(0, 12);
-
-    if (!digits) {
-      topupAmount = 0;
-      topupAmountDisplay = '';
-      input.value = '';
-      return;
-    }
-
-    const parsed = Number(digits);
-    const formatted = idrIntegerFormatter.format(parsed);
-    topupAmount = parsed;
-    topupAmountDisplay = formatted;
-    input.value = formatted;
-
-    let seenDigits = 0;
-    let nextCaret = formatted.length;
-    for (let i = 0; i < formatted.length; i += 1) {
-      if (/\d/.test(formatted[i])) {
-        seenDigits += 1;
-      }
-      if (seenDigits >= digitsBeforeCursor) {
-        nextCaret = digitsBeforeCursor === 0 ? 0 : i + 1;
-        break;
-      }
-    }
-    input.setSelectionRange(nextCaret, nextCaret);
-  }
-
-  async function handleTopUp(e?: SubmitEvent) {
-    if (e) e.preventDefault();
-    if (isToppingUp) return;
-    if (!Number.isFinite(topupAmount) || topupAmount < 10000) {
-      starshipStore.notify('Nominal top up minimal Rp 10.000.', 'error');
-      return;
-    }
-    isToppingUp = true;
-    await starshipStore.topUpWallet(topupAmount, topupMethod);
-    isToppingUp = false;
-  }
-
-  async function handleSubscribePackage(planId: string) {
-    if (planId === 'vps') {
+  async function handleSubscribePackage(pkg: HostingPackage) {
+    if (pkg.category === 'vps' || pkg.id.startsWith('vps')) {
       switchTab('vps');
       return;
     }
     if (subscribingPlanId) return;
-    subscribingPlanId = planId;
-    await starshipStore.subscribePackage(planId as PlanType, 'payg');
+    subscribingPlanId = pkg.id;
+    await starshipStore.subscribePackage(pkg.id as PlanType, 'payg');
     subscribingPlanId = null;
   }
 
@@ -645,19 +602,6 @@
     isTickingUsage = true;
     await starshipStore.tickBillingUsage(hours);
     isTickingUsage = false;
-  }
-
-  async function handleCheckout(plan: PlanType) {
-    checkoutUrl = '';
-    const res = await starshipStore.createCheckout(plan);
-    if (res.error) {
-      starshipStore.notify(res.error, 'error');
-      return;
-    }
-    if (res.checkout_url) {
-      checkoutUrl = res.checkout_url;
-      starshipStore.notify('Checkout URL diterima dari Control Plane!', 'success');
-    }
   }
 
   function formatRelative(iso: string): string {
@@ -1000,7 +944,7 @@
             onclick={() => switchTab('billing')}
             class="px-2.5 py-1 rounded-lg bg-[#22D3EE]/15 hover:bg-[#22D3EE]/25 text-[#22D3EE] text-[10.5px] font-extrabold transition-colors cursor-pointer shrink-0"
           >
-            Top Up
+            Paket
           </button>
         </div>
       {:else}
@@ -1264,8 +1208,8 @@
                 onclick={() => switchTab('billing')}
                 class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">add_card</span>
-                <span>Top Up Saldo</span>
+                <span class="material-symbols-outlined text-[17px]" aria-hidden="true">account_balance_wallet</span>
+                <span>Saldo &amp; Paket</span>
               </button>
               <button
                 type="button"
@@ -1375,7 +1319,7 @@
               class="text-left p-6 rounded-3xl bg-white border border-neutral-border hover:border-brand-red transition-colors shadow-subtle space-y-2 cursor-pointer"
             >
               <div class="text-sm font-extrabold text-neutral-dark">Tambah VM / Cloud VPS →</div>
-              <p class="text-xs text-neutral-secondary">Pilih spesifikasi, Debian 13 / Ubuntu 24.04, cloud-init &amp; bayar belakangan.</p>
+              <p class="text-xs text-neutral-secondary">Pilih spesifikasi, template OS cloud-init, akses SSH DNAT &amp; billing PAYG.</p>
             </button>
           </div>
         </div>
@@ -1384,6 +1328,7 @@
           <NewProjectView
             onCancel={() => (isCreatingProject = false)}
             onDeployed={(prjId, dplId) => openProject(prjId, dplId ?? null)}
+            onUpgradePlan={() => switchTab('billing')}
           />
         {:else if selectedProject}
           <ProjectDetailView
@@ -1796,18 +1741,15 @@
       {:else if activeTab === 'billing'}
         <div class="space-y-8 panel-enter">
           <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Saldo, Top Up &amp; Paket</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Saldo Dompet &amp; Paket</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Kelola saldo dompet, riwayat transaksi, dan pilih paket hosting Pemula, Menengah, atau Cloud VPS.
+              Pantau saldo dompet, riwayat transaksi, dan pilih paket hosting Starter, Menengah, atau Cloud VPS.
             </p>
           </div>
 
-          <!-- Top Up & Balance Info Grid -->
+          <!-- Balance Info & Transactions Grid (Self-service Top Up hidden temporarily, manual via Admin) -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <form
-              onsubmit={handleTopUp}
-              class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5"
-            >
+            <div class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5">
               <div class="flex items-center justify-between gap-2 pb-4 border-b border-neutral-border">
                 <div>
                   <div class="text-xs font-bold text-neutral-secondary">Sisa Saldo Tersedia</div>
@@ -1820,62 +1762,28 @@
                 </span>
               </div>
 
-              <div>
-                <span class="block text-xs font-bold text-neutral-dark mb-2">Nominal Cepat</span>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {#each [20000, 45000, 120000, 250000] as preset (preset)}
-                    <button
-                      type="button"
-                      onclick={() => setTopupAmount(preset)}
-                      class="py-2 px-2 rounded-xl border text-xs font-mono font-bold cursor-pointer {Number(topupAmount) === preset
-                        ? 'border-brand-red bg-brand-red-subtle text-brand-red'
-                        : 'border-neutral-border bg-neutral-subtle text-neutral-dark hover:bg-white'}"
-                    >
-                      {formatIDR(preset).replace('Rp', '').trim()}
-                    </button>
-                  {/each}
+              <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-2">
+                <div class="flex items-center gap-2 text-xs font-extrabold text-amber-900">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">support_agent</span>
+                  <span>Top Up Saldo Manual via Admin</span>
                 </div>
+                <p class="text-xs text-amber-900/90 leading-relaxed">
+                  Top up mandiri sedang dinonaktifkan sementara selama integrasi payment gateway berlangsung.
+                  Untuk mengisi saldo dompet Anda, hubungi Admin StarShip agar saldo ditambahkan melalui Panel Admin.
+                </p>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="topup-amount" class="block text-xs font-bold text-neutral-dark mb-1.5">Nominal Top Up</label>
-                  <div class="flex items-center rounded-xl bg-neutral-subtle border border-neutral-border focus-within:border-brand-red focus-within:bg-white focus-within:ring-2 focus-within:ring-brand-red/15 transition-colors">
-                    <span class="pl-3.5 pr-1.5 font-mono text-xs font-bold text-neutral-secondary select-none" aria-hidden="true">Rp</span>
-                    <input
-                      id="topup-amount"
-                      type="text"
-                      inputmode="numeric"
-                      autocomplete="off"
-                      value={topupAmountDisplay}
-                      oninput={handleTopupInput}
-                      placeholder="50.000"
-                      class="w-full pr-3.5 py-2.5 bg-transparent font-mono text-xs text-neutral-dark focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label for="topup-method" class="block text-xs font-bold text-neutral-dark mb-1.5">Metode Pembayaran</label>
-                  <select
-                    id="topup-method"
-                    bind:value={topupMethod}
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-bold text-neutral-dark"
-                  >
-                    <option value="qris">QRIS Instan</option>
-                    <option value="va_bca">Virtual Account Bank</option>
-                    <option value="ewallet">E-Wallet (GoPay / OVO / DANA)</option>
-                  </select>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isToppingUp}
-                class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold shadow-md shadow-brand-red/20 cursor-pointer"
-              >
-                {isToppingUp ? 'Memproses Top Up...' : `Top Up ${formatIDR(Number(topupAmount) || 0)} Sekarang`}
-              </button>
-            </form>
+              <ul class="space-y-2 text-xs text-neutral-secondary pt-1">
+                <li class="flex items-start gap-2">
+                  <span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5" aria-hidden="true">check_circle</span>
+                  <span>Saldo digunakan untuk aktivasi &amp; tagihan per jam paket Hosting, Add-On Database, serta Cloud VPS.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5" aria-hidden="true">check_circle</span>
+                  <span>Semua penambahan saldo dari Admin langsung tercatat di tabel riwayat di sebelah kanan.</span>
+                </li>
+              </ul>
+            </div>
 
             <!-- Transactions History -->
             <section class="lg:col-span-7 bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
@@ -1885,7 +1793,7 @@
               </div>
               {#if starshipStore.walletTransactions.length === 0}
                 <p class="p-8 text-center text-xs text-neutral-secondary">
-                  Belum ada riwayat transaksi. Lakukan top up saldo di sebelah kiri untuk mengaktifkan paket Pemula/Menengah atau membayar tagihan Cloud VPS.
+                  Belum ada riwayat transaksi. Minta Admin mengisi saldo Anda untuk mengaktifkan paket Starter/Menengah, DB Add-On, atau Cloud VPS.
                 </p>
               {:else}
                 <div class="overflow-x-auto max-h-[300px]">
@@ -1921,12 +1829,12 @@
             </section>
           </div>
 
-          <!-- Hosting Packages (Pemula 20k, Menengah 45k, VPS 120k) -->
+          <!-- Hosting Packages (Starter, Menengah, VPS) -->
           <section class="space-y-4">
             <h2 class="text-xl font-extrabold text-neutral-dark">Pilih Paket Hosting &amp; Cloud VPS</h2>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
               {#each starshipStore.hostingPackages as pkg (pkg.id)}
-                {@const isActive = currentPlan === pkg.id}
+                {@const isActive = isPlanMatch(pkg.id, currentPlan)}
                 <div
                   class="rounded-3xl bg-white p-6 flex flex-col justify-between gap-5 relative {isActive || pkg.popular
                     ? 'border-2 border-brand-red shadow-card'
@@ -1953,13 +1861,17 @@
                     </div>
                     <p class="text-xs text-neutral-secondary">{pkg.tagline}</p>
                     <ul class="pt-3 border-t border-neutral-border space-y-2 text-xs text-neutral-body font-mono">
-                      <li>• {(pkg.ram_mb / 1024).toFixed(0)} GB RAM / {pkg.cores} Core CPU</li>
-                      <li>• {pkg.storage_gb} GB NVMe Storage</li>
                       <li>
-                        • {pkg.category === 'vps'
-                          ? 'Full akses VPS (Debian 13 / Ubuntu 24.04)'
-                          : `${pkg.max_databases} Database PostgreSQL/MySQL`}
+                        • {pkg.ram_mb >= 1024 ? `${Number((pkg.ram_mb / 1024).toFixed(1))} GB RAM` : `${pkg.ram_mb} MB RAM`} / {pkg.cores} Core CPU
                       </li>
+                      <li>• {pkg.storage_gb} GB NVMe Storage</li>
+                      {#if pkg.category === 'vps'}
+                        <li>• Full akses VPS (template OS cloud-init)</li>
+                        <li>• Akses SSH publik DNAT &amp; port forwarding</li>
+                      {:else}
+                        <li>• Maks. {pkg.max_websites ?? (pkg.id === 'menengah' ? 3 : 1)} Website / Project aktif</li>
+                        <li>• {pkg.max_databases} Database PostgreSQL/MySQL</li>
+                      {/if}
                       <li>• Akses terminal terotorisasi</li>
                     </ul>
                     {#if pkg.billing_note}
@@ -1972,7 +1884,7 @@
                   <button
                     type="button"
                     disabled={isActive || subscribingPlanId === pkg.id}
-                    onclick={() => handleSubscribePackage(pkg.id)}
+                    onclick={() => handleSubscribePackage(pkg)}
                     class="w-full py-2.5 rounded-2xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 {isActive
                       ? 'bg-neutral-dark text-white'
                       : 'bg-brand-red hover:bg-brand-red-hover text-white'}"
@@ -1981,8 +1893,8 @@
                       Sedang Aktif (PAYG)
                     {:else if subscribingPlanId === pkg.id}
                       Memproses...
-                    {:else if pkg.category === 'vps'}
-                      Tambah VM &amp; Bayar Setelah Dibuat →
+                    {:else if pkg.category === 'vps' || pkg.id.startsWith('vps')}
+                      Buka Panel Cloud VPS →
                     {:else}
                       Mulai PAYG ({formatIDR(pkg.hourly_rate_idr)}/jam)
                     {/if}
@@ -2108,37 +2020,6 @@
                 </div>
               </div>
             </div>
-
-            <div class="pt-4 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
-              <div class="text-xs text-neutral-secondary">
-                Simulasi developer (<code class="font-mono text-neutral-dark">POST /api/v1/billing/webhook</code> / checkout):
-              </div>
-              <div class="flex flex-wrap gap-2">
-                {#each planKeys as p (p)}
-                  <button
-                    type="button"
-                    onclick={() => handleCheckout(p)}
-                    class="px-2.5 py-1 rounded-lg bg-neutral-subtle border border-neutral-border hover:border-brand-red text-[11px] font-bold uppercase text-neutral-dark cursor-pointer"
-                  >
-                    Checkout {p}
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => starshipStore.applyPlanDevWebhook(p)}
-                    class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold uppercase text-neutral-dark cursor-pointer"
-                  >
-                    Set {p}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            {#if checkoutUrl}
-              <div class="p-4 rounded-2xl bg-neutral-subtle border border-neutral-border text-xs space-y-1">
-                <div class="font-bold text-neutral-dark">Respons Checkout Gateway:</div>
-                <div class="font-mono text-neutral-secondary break-all">{checkoutUrl}</div>
-              </div>
-            {/if}
           </div>
         </div>
       {:else}

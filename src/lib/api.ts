@@ -4,6 +4,8 @@ import type {
   BillingOverview,
   CreateStreamRouteInput,
   DashboardStats,
+  DatabaseAddonPlan,
+  DatabaseBillingTickResult,
   DatabaseEngine,
   DatabaseListResult,
   DatabaseSchemaResult,
@@ -26,6 +28,7 @@ import type {
   UpdateStreamRouteInput,
   User,
   VPSAction,
+  VPSBillingTickResult,
   VPSInstance,
   VPSOrder,
   VPSPlan,
@@ -380,6 +383,10 @@ export const controlPlaneApi = {
     );
   },
 
+  listDatabasePlans(baseUrl: string): Promise<{ plans: DatabaseAddonPlan[] }> {
+    return request<{ plans: DatabaseAddonPlan[] }>(baseUrl, '/api/v1/databases/plans');
+  },
+
   listDatabases(baseUrl: string, token: string): Promise<DatabaseListResult> {
     return request<DatabaseListResult>(baseUrl, '/api/v1/databases', { token });
   },
@@ -393,6 +400,12 @@ export const controlPlaneApi = {
       version?: string;
       project_id?: string;
       storage_gb?: number;
+      cpu_milli?: number;
+      memory_mb?: number;
+      disk_mb?: number;
+      max_connections?: number;
+      addon_plan_id?: string;
+      billing_mode?: 'payg' | 'monthly' | string;
     }
   ): Promise<ManagedDatabase> {
     return request<ManagedDatabase>(baseUrl, '/api/v1/databases', {
@@ -785,6 +798,40 @@ export const controlPlaneApi = {
       {
         method: 'DELETE',
         token
+      }
+    );
+  },
+
+  tickDatabaseUsage(
+    baseUrl: string,
+    token: string,
+    dbId: string,
+    hours = 1
+  ): Promise<DatabaseBillingTickResult> {
+    return request<DatabaseBillingTickResult>(
+      baseUrl,
+      `/api/v1/databases/${encodeURIComponent(dbId)}/tick`,
+      {
+        method: 'POST',
+        token,
+        body: { hours }
+      }
+    );
+  },
+
+  tickVPSUsage(
+    baseUrl: string,
+    token: string,
+    vpsId: string,
+    hours = 1
+  ): Promise<VPSBillingTickResult> {
+    return request<VPSBillingTickResult>(
+      baseUrl,
+      `/api/v1/vps/${encodeURIComponent(vpsId)}/tick`,
+      {
+        method: 'POST',
+        token,
+        body: { hours }
       }
     );
   },
