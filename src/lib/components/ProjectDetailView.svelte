@@ -565,7 +565,7 @@
       <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="material-symbols-outlined text-[18px] text-slate-600 flex-shrink-0" aria-hidden="true">schedule</span>
-          <span class="text-xs font-bold text-slate-800">Menunggu worker Data Plane...</span>
+          <span class="text-xs font-bold text-slate-800">Menunggu antrean build...</span>
         </div>
         <span class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border font-mono text-[11px] font-semibold text-slate-700 flex-shrink-0">
           docker: {selectedDeployment?.docker_status || 'QUEUED'}
@@ -646,12 +646,12 @@
       <section class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-5 shadow-subtle space-y-3">
         <div class="flex items-center justify-between px-1">
           <h2 class="text-sm font-extrabold text-neutral-dark">Riwayat Deployment</h2>
-          <span class="text-[11px] font-mono text-neutral-secondary">Control Plane DB/Mem</span>
+          <span class="text-[11px] font-mono text-neutral-secondary">Terbaru</span>
         </div>
 
         {#if deployments.length === 0}
           <div class="p-6 text-center space-y-3">
-            <p class="text-xs text-neutral-secondary">Belum ada riwayat deployment di Control Plane.</p>
+            <p class="text-xs text-neutral-secondary">Belum ada riwayat deployment untuk project ini.</p>
             <button
               type="button"
               onclick={triggerRedeploy}
@@ -703,7 +703,7 @@
                 <StatusBadge status={selectedDeployment.status} />
               </div>
               <p class="text-xs text-neutral-secondary mt-1">
-                Build <code class="font-mono">{selectedDeployment.build_id || '-'}</code> • Worker <code class="font-mono">{selectedDeployment.node_id || (selectedDeployment.status === 'QUEUED' ? 'redis:serverless:cmd (menunggu worker)' : 'fallback DATA_PLANE_URL')}</code> • Docker <code class="font-mono">{selectedDeployment.docker_status || (selectedDeployment.container_deployed ? 'RUNNING' : 'NOT_BUILT')}</code>
+                Build <code class="font-mono">{selectedDeployment.build_id || '-'}</code> • Node <code class="font-mono">{selectedDeployment.node_id || (selectedDeployment.status === 'QUEUED' ? 'Menunggu antrean' : 'Server default')}</code> • Status <code class="font-mono">{selectedDeployment.docker_status || (selectedDeployment.container_deployed ? 'RUNNING' : 'NOT_BUILT')}</code>
               </p>
             </div>
 
@@ -748,7 +748,7 @@
             <div class="mx-6 mt-5 p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 text-xs font-bold text-slate-800">
                 <span class="material-symbols-outlined text-[18px] text-slate-600" aria-hidden="true">schedule</span>
-                <span>Menunggu worker Data Plane...</span>
+                <span>Menunggu antrean build...</span>
               </div>
               <span class="font-mono text-[11px] text-slate-600">
                 container_deployed: false • docker: {selectedDeployment.docker_status || 'QUEUED'}
@@ -791,7 +791,7 @@
               </p>
               {#if isDataPlaneOfflineError(selectedDeployment)}
                 <p class="text-[11px] text-neutral-dark bg-white/90 rounded-xl p-2.5 border border-red-200">
-                  Koneksi Frontend → Control Plane sudah sukses (deployment tersimpan &amp; didispatch). Error ini muncul karena worker <code class="font-mono">data-plan</code> belum dijalankan atau belum terjangkau.
+                  Permintaan deploy sudah diterima, namun server build saat ini belum merespons atau sedang tidak tersedia.
                 </p>
               {/if}
             </div>
@@ -800,7 +800,7 @@
           <div class="p-6">
             <div class="rounded-2xl bg-neutral-dark border border-slate-800 overflow-hidden">
               <div class="px-4 py-2.5 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
-                <span>Build Output Logs (dari Control Plane)</span>
+                <span>Build Output Logs</span>
                 <div class="flex items-center gap-2">
                   <button
                     type="button"
@@ -821,7 +821,7 @@
                   {/if}
                 </div>
               </div>
-              <pre class="p-4 text-xs font-mono text-slate-100 leading-relaxed overflow-x-auto max-h-[380px] overflow-y-auto terminal-scroll whitespace-pre-wrap break-words">{selectedDeployment.build_logs || '(Belum ada build log — menunggu callback/respons dari Data Plane worker)'}</pre>
+              <pre class="p-4 text-xs font-mono text-slate-100 leading-relaxed overflow-x-auto max-h-[380px] overflow-y-auto terminal-scroll whitespace-pre-wrap break-words">{selectedDeployment.build_logs || '(Belum ada build log — menunggu proses build dimulai...)'}</pre>
             </div>
           </div>
         {:else}
@@ -880,7 +880,7 @@
 
         {#if domains.length === 0}
           <div class="p-8 rounded-2xl border border-dashed border-neutral-border bg-neutral-subtle/60 text-center text-xs text-neutral-secondary">
-            Belum ada custom domain terpasang. Aplikasi tetap dapat diakses langsung melalui endpoint URL container Data Plane setelah build berstatus <code class="font-mono text-neutral-dark">READY</code>.
+            Belum ada custom domain terpasang. Aplikasi tetap dapat diakses langsung melalui URL bawaan StarShip setelah status build <code class="font-mono text-neutral-dark">READY</code>.
           </div>
         {:else}
           <div class="space-y-3">
@@ -934,7 +934,7 @@
         <div>
           <h2 class="text-lg font-extrabold text-neutral-dark">Terminal Project ({project.name})</h2>
           <p class="text-xs text-neutral-secondary mt-0.5">
-            Jalankan perintah shell langsung di container project (misal <code class="font-mono text-neutral-dark">php artisan migrate --force</code>, <code class="font-mono text-neutral-dark">npm run</code>, <code class="font-mono text-neutral-dark">ls -la</code>, <code class="font-mono text-neutral-dark">cd</code>) melalui Data Plane / Redis Streams.
+            Jalankan perintah shell langsung di dalam container project Anda (misal <code class="font-mono text-neutral-dark">php artisan migrate --force</code>, <code class="font-mono text-neutral-dark">npm run</code>, <code class="font-mono text-neutral-dark">ls -la</code>, <code class="font-mono text-neutral-dark">cd</code>).
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -1100,7 +1100,7 @@
           <div>
             <div class="block text-xs font-bold text-neutral-dark mb-1.5">Framework Build</div>
             <div class="w-full px-4 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border text-xs font-semibold text-neutral-dark">
-              {projectMeta.label} <span class="text-neutral-secondary font-normal">— ditangani otomatis oleh Data Plane</span>
+              {projectMeta.label} <span class="text-neutral-secondary font-normal">— terdeteksi otomatis saat build</span>
             </div>
           </div>
         </div>
@@ -1115,7 +1115,7 @@
             disabled={isSaving}
             class="px-6 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-60 text-white text-xs font-bold shadow-sm cursor-pointer"
           >
-            {isSaving ? 'Menyimpan...' : 'Simpan ke Control Plane'}
+            {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
           </button>
         </div>
       </form>
@@ -1125,7 +1125,7 @@
           <div class="space-y-1">
             <h2 class="text-base font-extrabold text-neutral-dark">Unggah Ulang Archive Project</h2>
             <p class="text-xs text-neutral-secondary leading-relaxed">
-              Perbarui source archive project (<code class="font-mono text-neutral-dark">{project.artifact_name || 'bundle.zip'}</code>) dengan file <code class="font-mono">.zip / .tar.gz / .html</code> baru (maks 25 MB) dan langsung jalankan deploy ulang via Data Plane.
+              Perbarui source archive project (<code class="font-mono text-neutral-dark">{project.artifact_name || 'bundle.zip'}</code>) dengan file <code class="font-mono">.zip / .tar.gz / .html</code> baru (maks 25 MB) dan langsung jalankan deploy ulang.
             </p>
           </div>
 
@@ -1209,7 +1209,7 @@
         {:else}
           <h2 class="text-base font-extrabold text-neutral-dark">Auto-Deploy GitHub Webhook</h2>
           <p class="text-xs text-neutral-secondary leading-relaxed">
-            Endpoint webhook di Control Plane aktif Anda untuk push otomatis pada branch <code class="font-mono text-neutral-dark">{project.branch || 'main'}</code>:
+            Gunakan URL webhook berikut pada pengaturan GitHub untuk deploy otomatis setiap ada push pada branch <code class="font-mono text-neutral-dark">{project.branch || 'main'}</code>:
           </p>
           <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
             <div>
@@ -1246,7 +1246,7 @@
         Hapus Project "{project.name}"?
       </h3>
       <p class="text-sm text-neutral-secondary leading-relaxed">
-        Menjalankan <code class="font-mono">DELETE /api/v1/projects/{project.id}</code> pada Control Plane untuk menghapus project beserta riwayat deploy-nya.
+        Tindakan ini akan menghapus project beserta seluruh riwayat deploy-nya secara permanen dari akun Anda.
       </p>
       <div class="pt-2 flex justify-end gap-2.5">
         <button
