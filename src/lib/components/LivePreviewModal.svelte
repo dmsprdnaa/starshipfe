@@ -79,7 +79,7 @@
               <span class="font-mono text-xs text-amber-800 truncate">Sedang clone, build &amp; menyiapkan container Docker...</span>
             {:else if isQueued}
               <span class="material-symbols-outlined text-[15px] text-slate-600 flex-shrink-0" aria-hidden="true">schedule</span>
-              <span class="font-mono text-xs text-slate-700 truncate">Menunggu worker Data Plane...</span>
+              <span class="font-mono text-xs text-slate-700 truncate">Menunggu antrean build...</span>
             {:else}
               <span class="material-symbols-outlined text-[15px] text-slate-500 flex-shrink-0" aria-hidden="true">dns</span>
               <span class="font-mono text-xs text-neutral-secondary truncate">Container Docker belum aktif</span>
@@ -112,13 +112,13 @@
             <p id="preview-modal-title" class="text-xl font-extrabold text-neutral-dark">{project.name}</p>
             <p class="text-xs text-neutral-secondary mt-0.5">
               {#if isLive}
-                Container Docker aktif dan siap diakses melalui endpoint live Data Plane.
+                Aplikasi aktif dan siap diakses melalui URL live.
               {:else if isFailed}
                 Build gagal — project belum ter-build ke container Docker.
               {:else if isBuilding}
-                Worker Data Plane sedang melakukan clone repository, build image, dan menyalakan container Docker.
+                Sistem sedang mengambil kode repository, membangun aplikasi, dan menyalakan layanan.
               {:else if isQueued}
-                Job build telah masuk antrean Redis dan menunggu worker Data Plane mengambilnya.
+                Proses build telah masuk antrean dan akan segera dijalankan.
               {:else}
                 Belum ada container terisolasi yang berstatus RUNNING untuk deployment ini.
               {/if}
@@ -173,7 +173,7 @@
                 </div>
               </div>
               <p class="text-xs text-red-900 font-mono break-words">
-                {deployment?.error_message || 'Container belum aktif atau build gagal pada worker Data Plane.'}
+                {deployment?.error_message || 'Aplikasi belum aktif atau proses build gagal.'}
               </p>
               {#if deployment?.build_logs}
                 <pre class="mt-2 p-3 rounded-xl bg-neutral-dark text-slate-100 text-[11px] font-mono max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{deployment.build_logs}</pre>
@@ -187,7 +187,7 @@
           {:else if isQueued}
             <div class="p-4 rounded-2xl bg-white border border-neutral-border flex items-center gap-3 text-xs text-slate-700 font-semibold">
               <span class="material-symbols-outlined text-[18px] text-slate-600" aria-hidden="true">schedule</span>
-              <span>Menunggu worker Data Plane...</span>
+              <span>Menunggu antrean build...</span>
             </div>
           {/if}
 
