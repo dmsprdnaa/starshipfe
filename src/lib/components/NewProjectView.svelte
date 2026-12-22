@@ -24,8 +24,6 @@
   let selectedRepo = $state<GitHubRepo | null>(null);
   let repoBranches = $state<GitHubBranch[]>([]);
   let reposError = $state('');
-  let linkCredential = $state('');
-  let isLinkingGitHub = $state(false);
   let uploadedFile = $state<File | null>(null);
   let artifactName = $state('');
 
@@ -86,16 +84,6 @@
     if (!projectName && repoUrl.includes('github.com/')) {
       const seg = repoUrl.replace(/\.git$/, '').split('/').filter(Boolean).pop();
       if (seg) projectName = slugifyName(seg);
-    }
-  }
-
-  async function handleLinkGitHub() {
-    isLinkingGitHub = true;
-    reposError = '';
-    const res = await starshipStore.connectGitHubIntegration(linkCredential);
-    isLinkingGitHub = false;
-    if (!res.ok) {
-      reposError = res.error ?? 'Gagal menghubungkan GitHub.';
     }
   }
 
@@ -266,37 +254,17 @@
           </div>
 
           {#if !starshipStore.user?.github_connected}
-            <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-[11px] text-neutral-secondary leading-snug">
-                  Hubungkan akun GitHub lewat OAuth atau tempel Personal Access Token (<code class="font-mono">ghp_...</code>):
-                </p>
-                <button
-                  type="button"
-                  onclick={handleRedirectGitHubConnect}
-                  class="px-3 py-1 rounded-lg bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
-                >
-                  OAuth GitHub →
-                </button>
-              </div>
-              <div class="flex gap-2">
-                <label for="link-gh-input" class="sr-only">Token atau OAuth Code GitHub</label>
-                <input
-                  id="link-gh-input"
-                  type="password"
-                  bind:value={linkCredential}
-                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                  class="flex-1 px-3 py-1.5 rounded-lg bg-white border border-neutral-border font-mono text-xs text-neutral-dark"
-                />
-                <button
-                  type="button"
-                  disabled={isLinkingGitHub}
-                  onclick={handleLinkGitHub}
-                  class="px-3 py-1.5 rounded-lg bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {isLinkingGitHub ? '...' : 'Tautkan'}
-                </button>
-              </div>
+            <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-wrap items-center justify-between gap-2">
+              <p class="text-[11px] text-neutral-secondary leading-snug">
+                Akun GitHub belum terhubung. Hubungkan melalui OAuth untuk menampilkan repository Anda:
+              </p>
+              <button
+                type="button"
+                onclick={handleRedirectGitHubConnect}
+                class="px-3 py-1.5 rounded-lg bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                Hubungkan via GitHub OAuth →
+              </button>
             </div>
           {/if}
 

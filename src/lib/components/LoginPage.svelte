@@ -7,8 +7,6 @@
   let name = $state('');
   let email = $state('');
   let password = $state('');
-  let githubCredential = $state('');
-  let showGitHubTokenInput = $state(false);
   let formError = $state('');
   let isSubmitting = $state(false);
 
@@ -61,27 +59,6 @@
     }
   }
 
-  async function handleManualGitHubCredential() {
-    if (isSubmitting) return;
-    const trimmed = githubCredential.trim();
-    if (!trimmed) {
-      formError = 'Masukkan GitHub Personal Access Token (ghp_...) atau OAuth Code yang valid.';
-      return;
-    }
-    formError = '';
-    isSubmitting = true;
-    const isToken = trimmed.startsWith('gho_') || trimmed.startsWith('ghp_');
-    const res = await starshipStore.signInWithGitHub(
-      isToken ? { token: trimmed } : { code: trimmed }
-    );
-    isSubmitting = false;
-    if (!res.ok) {
-      formError = res.error ?? 'Autentikasi GitHub gagal.';
-      return;
-    }
-    onNavigate('dashboard');
-  }
-
   async function handleGoogleAuth() {
     if (isSubmitting) return;
     formError = '';
@@ -94,18 +71,6 @@
     }
     if (typeof window !== 'undefined') {
       window.location.href = urlRes.url;
-    }
-  }
-
-  async function handleOpenOAuthUrl() {
-    const res = await starshipStore.getGitHubOAuthURL();
-    if (res.error) {
-      formError = res.error;
-      return;
-    }
-    if (res.url && typeof window !== 'undefined') {
-      starshipStore.notify(`GitHub OAuth URL: ${res.url}`, 'info');
-      window.open(res.url, '_blank', 'noopener,noreferrer');
     }
   }
 
@@ -182,47 +147,6 @@
           <span>Google OAuth</span>
         </button>
       </div>
-
-      <div class="flex items-center justify-end text-[11px] text-neutral-secondary px-1">
-        <button
-          type="button"
-          onclick={() => (showGitHubTokenInput = !showGitHubTokenInput)}
-          class="font-semibold text-neutral-dark hover:text-brand-red cursor-pointer"
-        >
-          {showGitHubTokenInput ? 'Tutup Input PAT GitHub' : 'Masuk dengan PAT GitHub (ghp_...)'}
-        </button>
-      </div>
-
-      {#if showGitHubTokenInput}
-        <div class="p-3.5 rounded-xl bg-neutral-subtle border border-neutral-border space-y-2.5">
-          <label for={`${panelMode}-gh-token-input`} class="block text-xs font-bold text-neutral-dark">
-            GitHub Personal Access Token (<code class="font-mono">ghp_...</code> / <code class="font-mono">gho_...</code>)
-          </label>
-          <input
-            id={`${panelMode}-gh-token-input`}
-            type="password"
-            bind:value={githubCredential}
-            placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-            class="w-full px-3 py-2 rounded-lg bg-white border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:ring-2 focus:ring-brand-red/15"
-          />
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onclick={handleManualGitHubCredential}
-              class="px-3 py-1.5 rounded-lg bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer"
-            >
-              Masuk dengan Token
-            </button>
-            <button
-              type="button"
-              onclick={handleOpenOAuthUrl}
-              class="text-xs font-semibold text-brand-red hover:underline cursor-pointer"
-            >
-              Lihat URL OAuth GitHub →
-            </button>
-          </div>
-        </div>
-      {/if}
     </div>
 
     <div class="relative flex items-center py-1">

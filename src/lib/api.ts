@@ -147,7 +147,7 @@ export const controlPlaneApi = {
 
   loginWithGitHub(
     baseUrl: string,
-    input: { token?: string; code?: string }
+    input: { code: string }
   ): Promise<AuthResponse> {
     return request<AuthResponse>(baseUrl, '/api/v1/auth/github', {
       method: 'POST',

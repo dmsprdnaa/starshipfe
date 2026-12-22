@@ -434,15 +434,14 @@ class StarShipStore {
   }
 
   async signInWithGitHub(input: {
-    token?: string;
-    code?: string;
+    code: string;
   }): Promise<{ ok: boolean; error?: string }> {
     try {
       const auth = await controlPlaneApi.loginWithGitHub(this.apiBaseUrl, input);
       this.token = auth.token;
       this.user = auth.user;
       this.walletBalance = auth.user.balance_idr ?? 0;
-      this.githubAccessToken = input.token ?? '';
+      this.githubAccessToken = '';
       this.persistSession();
       this.notify(`Terhubung via GitHub sebagai ${auth.user.name}!`, 'success');
       await this.refreshDashboard();
@@ -587,27 +586,19 @@ class StarShipStore {
     return { handled: true, page: 'dashboard', tab: 'overview' };
   }
 
-  async connectGitHubIntegration(codeOrToken: string): Promise<{ ok: boolean; error?: string }> {
-    const clean = codeOrToken.trim();
-    if (!clean) return { ok: false, error: 'Masukkan GitHub OAuth code atau Personal Access Token.' };
+  async connectGitHubIntegration(code: string): Promise<{ ok: boolean; error?: string }> {
+    const clean = code.trim();
+    if (!clean) return { ok: false, error: 'Masukkan GitHub OAuth code yang valid.' };
     try {
-      if (clean.startsWith('gho_') || clean.startsWith('ghp_')) {
-        this.githubAccessToken = clean;
-        this.persistSession();
-        if (this.user) {
-          this.user = { ...this.user, github_connected: true };
-        }
-      } else {
-        const res = await controlPlaneApi.exchangeGitHubCallback(
-          this.apiBaseUrl,
-          clean,
-          this.token
-        );
-        this.githubAccessToken = res.access_token;
-        this.persistSession();
-        if (this.token) {
-          this.user = await controlPlaneApi.getMe(this.apiBaseUrl, this.token);
-        }
+      const res = await controlPlaneApi.exchangeGitHubCallback(
+        this.apiBaseUrl,
+        clean,
+        this.token
+      );
+      this.githubAccessToken = res.access_token;
+      this.persistSession();
+      if (this.token) {
+        this.user = await controlPlaneApi.getMe(this.apiBaseUrl, this.token);
       }
       await this.fetchGitHubRepos();
       this.notify('Integrasi GitHub berhasil terhubung.', 'success');
