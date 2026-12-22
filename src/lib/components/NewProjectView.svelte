@@ -11,6 +11,7 @@
     type GitHubBranch,
     type GitHubRepo
   } from '../types';
+  import { packFolderAsZip } from '../utils/folderZip';
   import EnvVarsEditor from './EnvVarsEditor.svelte';
 
   let {
@@ -31,9 +32,12 @@
   let uploadedFile = $state<File | null>(null);
   let artifactName = $state('');
   let uploadError = $state('');
+  let folderPackInfo = $state('');
+  let isPackingFolder = $state(false);
   let isDraggingArchive = $state(false);
   let archiveDragDepth = 0;
   let uploadInputEl = $state<HTMLInputElement | null>(null);
+  let folderInputEl = $state<HTMLInputElement | null>(null);
   let lastAutoProjectName = '';
   let envResetKey = $state(0);
 
@@ -133,6 +137,7 @@
     uploadedFile = null;
     artifactName = '';
     uploadError = '';
+    folderPackInfo = '';
     projectName = '';
     lastAutoProjectName = '';
     branch = 'main';
@@ -141,11 +146,39 @@
     envResetKey += 1;
     formError = '';
     if (uploadInputEl) uploadInputEl.value = '';
+    if (folderInputEl) folderInputEl.value = '';
   }
 
   function handleBundleFileChange(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
+    folderPackInfo = '';
     applySelectedArchive(input.files?.[0] ?? null);
+  }
+
+  async function handleFolderChange(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = input.files;
+    if (!files || files.length === 0) return;
+
+    uploadError = '';
+    formError = '';
+    folderPackInfo = '';
+    isPackingFolder = true;
+    try {
+      const packed = await packFolderAsZip(files, projectName.trim() || 'project-bundle');
+      applySelectedArchive(packed.file);
+      if (!uploadError) {
+        const skippedNote =
+          packed.skippedCount > 0 ? ` (${packed.skippedCount} file cache/node_modules/.git dilewati)` : '';
+        folderPackInfo = `${packed.includedCount} file dikemas otomatis ke ${packed.file.name}${skippedNote}`;
+      }
+    } catch (err) {
+      uploadedFile = null;
+      uploadError = err instanceof Error ? err.message : 'Gagal mengemas folder menjadi .zip.';
+    } finally {
+      isPackingFolder = false;
+      if (folderInputEl) folderInputEl.value = '';
+    }
   }
 
   function handleArchiveDragEnter(e: DragEvent) {
@@ -440,14 +473,30 @@
                 for="upload-project-file"
                 class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer transition-colors"
               >
-                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
-                <span>{uploadedFile ? 'Ganti File' : 'Pilih File Project'}</span>
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload_file</span>
+                <span>{uploadedFile ? 'Ganti File' : 'Pilih File (.zip)'}</span>
                 <input
                   bind:this={uploadInputEl}
                   id="upload-project-file"
                   type="file"
                   accept={PROJECT_ARCHIVE_ACCEPT}
                   onchange={handleBundleFileChange}
+                  class="sr-only"
+                />
+              </label>
+              <label
+                for="upload-project-folder"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-neutral-border bg-white hover:border-brand-red hover:text-brand-red text-neutral-dark text-xs font-bold cursor-pointer transition-colors"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+                <span>{isPackingFolder ? 'Mengemas Folder...' : 'Pilih Folder Langsung'}</span>
+                <input
+                  bind:this={folderInputEl}
+                  id="upload-project-folder"
+                  type="file"
+                  webkitdirectory
+                  multiple
+                  onchange={handleFolderChange}
                   class="sr-only"
                 />
               </label>
@@ -463,8 +512,13 @@
               {/if}
             </div>
             <p class="text-[11px] font-mono text-neutral-secondary">
-              Format didukung: .zip, .tar.gz, .tgz, .tar, .html, .htm (maks. 25 MB)
+              Format didukung: .zip, .tar.gz, .tgz, .tar, .html, atau Pilih Folder (otomatis melewati <code class="text-neutral-dark">node_modules</code> &amp; <code class="text-neutral-dark">.git</code>, maks. 25 MB)
             </p>
+            {#if folderPackInfo}
+              <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-medium text-sky-900 text-left">
+                {folderPackInfo}
+              </div>
+            {/if}
             {#if uploadError}
               <div role="alert" class="p-2.5 rounded-xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 text-left">
                 {uploadError}

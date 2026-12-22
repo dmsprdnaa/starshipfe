@@ -1401,23 +1401,32 @@ class StarShipStore {
         fd.append('artifact_name', input.artifact_name.trim());
       }
       fd.append('env_vars', JSON.stringify(input.env_vars));
+      fd.append('auto_deploy', 'true');
       fd.append('file', input.file);
 
-      const project = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, fd);
+      const uploadResp = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, fd);
+      const { deployment: inlineDeployment, deploy_error: inlineDeployError, ...project } = uploadResp;
       this.projects = [project, ...this.projects.filter((p) => p.id !== project.id)];
 
+      if (inlineDeployError && !inlineDeployment) {
+        this.notify(`Project terupload, tetapi deploy gagal: ${inlineDeployError}`, 'error');
+        return { project, error: inlineDeployError };
+      }
+
       try {
-        const deployment = await controlPlaneApi.triggerDeployment(
-          this.apiBaseUrl,
-          this.token,
-          project.id,
-          { branch: project.branch }
-        );
+        const deployment =
+          inlineDeployment ??
+          (await controlPlaneApi.triggerDeployment(
+            this.apiBaseUrl,
+            this.token,
+            project.id,
+            { branch: project.branch }
+          ));
         this.upsertDeployment(project.id, deployment);
         if (!isTerminalStatus(deployment.status)) {
           this.scheduleProjectPoll(project.id);
         }
-        await this.refreshWalletAndStats();
+        void this.refreshWalletAndStats();
         this.notify(
           `Bundle "${project.artifact_name || input.file.name}" diupload & deployment dimulai!`,
           'success'
@@ -1447,20 +1456,44 @@ class StarShipStore {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('artifact_name', file.name);
+      fd.append('auto_deploy', 'true');
 
-      const updatedProject = await controlPlaneApi.reuploadProjectArchive(
+      const uploadResp = await controlPlaneApi.reuploadProjectArchive(
         this.apiBaseUrl,
         this.token,
         projectId,
         fd
       );
+      const { deployment: inlineDeployment, deploy_error: inlineDeployError, ...updatedProject } =
+        uploadResp;
       this.projects = this.projects.map((p) => (p.id === projectId ? updatedProject : p));
+
+      if (inlineDeployError && !inlineDeployment) {
+        this.notify(`Archive terunggah, tetapi deploy gagal: ${inlineDeployError}`, 'error');
+        return { project: updatedProject, error: inlineDeployError };
+      }
+
+      if (inlineDeployment) {
+        this.upsertDeployment(projectId, inlineDeployment);
+        if (!isTerminalStatus(inlineDeployment.status)) {
+          this.scheduleProjectPoll(projectId);
+        }
+        void this.refreshWalletAndStats();
+        this.notify(
+          `Archive "${updatedProject.artifact_name || file.name}" diunggah ulang & deployment dimulai!`,
+          'success'
+        );
+        return {
+          project: updatedProject,
+          deployment: inlineDeployment
+        };
+      }
 
       const depRes = await this.triggerDeployment(projectId, {
         branch: updatedProject.branch || 'main'
       });
       if (depRes.deployment) {
-        await this.refreshWalletAndStats();
+        void this.refreshWalletAndStats();
         this.notify(
           `Archive "${updatedProject.artifact_name || file.name}" diunggah ulang & deployment dimulai!`,
           'success'

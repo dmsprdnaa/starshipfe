@@ -209,14 +209,47 @@
 
     if (res.error) {
       sqlError = res.error;
+      starshipStore.notify(res.error, 'error');
       return;
     }
     if (res.result) {
       sqlResult = res.result;
-      sqlTables = res.result.tables ?? [];
+      if (Array.isArray(res.result.tables)) {
+        sqlTables = res.result.tables;
+      } else {
+        await loadSchema(selectedDb.id);
+      }
       engineMode = res.result.engine_mode || engineMode;
       queryHistory = [q, ...queryHistory.filter((item) => item !== q)].slice(0, 6);
+      const summary = res.result.message || `Query ${res.result.command || 'SQL'} selesai`;
+      starshipStore.notify(
+        `SQL berhasil dijalankan: ${summary} (${res.result.duration_ms.toFixed(1)} ms)`,
+        'success'
+      );
     }
+  }
+
+  function runInspectTableColumns(tableName: string) {
+    if (!selectedDb) return;
+    if (selectedDb.engine === 'postgres') {
+      const safeName = tableName.replace(/'/g, "''");
+      void runSQL(
+        `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${safeName}' ORDER BY ordinal_position;`
+      );
+      return;
+    }
+    void runSQL(`DESCRIBE \`${tableName.replace(/`/g, '``')}\`;`);
+  }
+
+  function runShowTables() {
+    if (!selectedDb) return;
+    if (selectedDb.engine === 'postgres') {
+      void runSQL(
+        `SELECT tablename AS table_name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;`
+      );
+      return;
+    }
+    void runSQL('SHOW TABLES;');
   }
 
   function handleEditorKeydown(e: KeyboardEvent) {
@@ -977,7 +1010,7 @@
                       </span>
                       <button
                         type="button"
-                        onclick={() => runSQL(`DESCRIBE ${tbl.name};`)}
+                        onclick={() => runInspectTableColumns(tbl.name)}
                         class="px-2 py-0.5 rounded-md border border-neutral-border hover:border-brand-red text-[10px] font-bold text-neutral-dark cursor-pointer"
                         title={`Inspect struktur ${tbl.name}`}
                       >
@@ -1016,7 +1049,7 @@
             </button>
             <button
               type="button"
-              onclick={() => runSQL('SHOW TABLES;')}
+              onclick={runShowTables}
               class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-neutral-muted font-mono text-[11px] font-bold text-neutral-dark cursor-pointer"
             >
               SHOW TABLES

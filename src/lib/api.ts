@@ -307,12 +307,16 @@ export const controlPlaneApi = {
           artifact_name?: string;
           env_vars?: Record<string, string>;
         }
-  ): Promise<Project> {
-    return request<Project>(baseUrl, '/api/v1/projects/upload', {
-      method: 'POST',
-      token,
-      body: input
-    });
+  ): Promise<Project & { deployment?: Deployment; deploy_error?: string }> {
+    return request<Project & { deployment?: Deployment; deploy_error?: string }>(
+      baseUrl,
+      '/api/v1/projects/upload',
+      {
+        method: 'POST',
+        token,
+        body: input
+      }
+    );
   },
 
   reuploadProjectArchive(
@@ -320,8 +324,8 @@ export const controlPlaneApi = {
     token: string,
     projectId: string,
     formData: FormData
-  ): Promise<Project> {
-    return request<Project>(
+  ): Promise<Project & { deployment?: Deployment; deploy_error?: string }> {
+    return request<Project & { deployment?: Deployment; deploy_error?: string }>(
       baseUrl,
       `/api/v1/projects/${encodeURIComponent(projectId)}/upload`,
       {
