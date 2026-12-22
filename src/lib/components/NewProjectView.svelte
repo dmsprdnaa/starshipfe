@@ -2,8 +2,12 @@
   import { onMount } from 'svelte';
   import { starshipStore } from '../store.svelte';
   import {
+    formatArchiveSize,
+    MISSING_ARCHIVE_FILE_ERROR,
     parseRepoOwnerAndName,
+    PROJECT_ARCHIVE_ACCEPT,
     slugifyName,
+    validateProjectArchiveFile,
     type GitHubBranch,
     type GitHubRepo
   } from '../types';
@@ -26,6 +30,10 @@
   let reposError = $state('');
   let uploadedFile = $state<File | null>(null);
   let artifactName = $state('');
+  let uploadError = $state('');
+  let isDraggingArchive = $state(false);
+  let archiveDragDepth = 0;
+  let uploadInputEl = $state<HTMLInputElement | null>(null);
 
   let projectName = $state('');
   let repoUrl = $state('');
@@ -99,15 +107,63 @@
     }
   }
 
+  function applySelectedArchive(file: File | null) {
+    if (!file) return;
+    const validationError = validateProjectArchiveFile(file);
+    if (validationError) {
+      uploadedFile = null;
+      uploadError = validationError;
+      if (uploadInputEl) uploadInputEl.value = '';
+      return;
+    }
+    uploadError = '';
+    formError = '';
+    uploadedFile = file;
+    artifactName = file.name;
+    if (!projectName.trim()) {
+      projectName = slugifyName(file.name.replace(/\.(tar\.gz|zip|tgz|tar|html|htm)$/i, ''));
+    }
+  }
+
+  function clearSelectedArchive() {
+    uploadedFile = null;
+    artifactName = '';
+    uploadError = '';
+    if (uploadInputEl) uploadInputEl.value = '';
+  }
+
   function handleBundleFileChange(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0] ?? null;
-    uploadedFile = file;
+    applySelectedArchive(input.files?.[0] ?? null);
+  }
+
+  function handleArchiveDragEnter(e: DragEvent) {
+    e.preventDefault();
+    archiveDragDepth += 1;
+    isDraggingArchive = true;
+  }
+
+  function handleArchiveDragOver(e: DragEvent) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    isDraggingArchive = true;
+  }
+
+  function handleArchiveDragLeave(e: DragEvent) {
+    e.preventDefault();
+    archiveDragDepth = Math.max(0, archiveDragDepth - 1);
+    if (archiveDragDepth === 0) {
+      isDraggingArchive = false;
+    }
+  }
+
+  function handleArchiveDrop(e: DragEvent) {
+    e.preventDefault();
+    archiveDragDepth = 0;
+    isDraggingArchive = false;
+    const file = e.dataTransfer?.files?.[0] ?? null;
     if (file) {
-      artifactName = file.name;
-      if (!projectName.trim()) {
-        projectName = slugifyName(file.name.replace(/\.(zip|tar\.gz|tgz|html|js)$/i, ''));
-      }
+      applySelectedArchive(file);
     }
   }
 
@@ -125,12 +181,23 @@
       formError = 'Perbaiki nama Environment Variable yang tidak valid sebelum deploy.';
       return;
     }
+
+    if (sourceTab === 'upload') {
+      const fileError = validateProjectArchiveFile(uploadedFile);
+      if (fileError || !uploadedFile) {
+        const msg = uploadedFile ? fileError! : MISSING_ARCHIVE_FILE_ERROR;
+        uploadError = msg;
+        formError = msg;
+        return;
+      }
+    }
+
     if (!projectName.trim()) {
       formError = 'Nama project wajib diisi.';
       return;
     }
 
-    if (sourceTab === 'upload') {
+    if (sourceTab === 'upload' && uploadedFile) {
       isSubmitting = true;
       const res = await starshipStore.uploadProjectAndDeploy({
         name: projectName,
@@ -138,7 +205,7 @@
         branch,
         env_vars: envVars,
         file: uploadedFile,
-        artifact_name: artifactName || uploadedFile?.name || `${slugifyName(projectName)}.zip`
+        artifact_name: artifactName.trim() || uploadedFile.name
       });
       isSubmitting = false;
 
@@ -193,7 +260,7 @@
         Deploy Project Baru
       </h1>
       <p class="text-sm text-neutral-secondary mt-1">
-        Ambil repository dari <code class="font-mono">/api/v1/integrations/github/repos</code> atau tempel URL Git, lalu simpan &amp; deploy lewat Control Plane.
+        Pilih repository GitHub, unggah archive (<code class="font-mono">.zip / .tar.gz / .html</code>), atau tempel URL Git — lalu simpan &amp; deploy otomatis.
       </p>
     </div>
   </div>
@@ -287,7 +354,7 @@
 
           <div class="space-y-2 max-h-[360px] overflow-y-auto pr-1">
             {#if starshipStore.isLoadingRepos && filteredRepos.length === 0}
-              <p class="py-6 text-center text-xs text-neutral-secondary">Memuat repository dari Control Plane...</p>
+              <p class="py-6 text-center text-xs text-neutral-secondary">Memuat daftar repository GitHub...</p>
             {:else if filteredRepos.length === 0}
               <p class="py-6 text-center text-xs text-neutral-secondary">Tidak ada repository yang cocok.</p>
             {:else}
@@ -329,30 +396,77 @@
         </div>
       {:else if sourceTab === 'upload'}
         <div class="space-y-4">
-          <div class="p-5 rounded-2xl border-2 border-dashed border-neutral-border bg-neutral-subtle/70 text-center space-y-3">
+          <div
+            role="region"
+            aria-label="Area unggah archive project"
+            ondragenter={handleArchiveDragEnter}
+            ondragover={handleArchiveDragOver}
+            ondragleave={handleArchiveDragLeave}
+            ondrop={handleArchiveDrop}
+            class="p-5 rounded-2xl border-2 border-dashed text-center space-y-3 transition-all {isDraggingArchive
+              ? 'border-brand-red bg-brand-red-subtle/50 ring-4 ring-brand-red/10 scale-[1.01]'
+              : uploadError
+                ? 'border-red-300 bg-brand-red-subtle/20'
+                : 'border-neutral-border bg-neutral-subtle/70'}"
+          >
             <div class="w-11 h-11 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
-              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">upload_file</span>
+              <span class="material-symbols-outlined text-[22px]" aria-hidden="true">
+                {isDraggingArchive ? 'file_download' : 'upload_file'}
+              </span>
             </div>
             <div>
-              <h3 class="text-sm font-extrabold text-neutral-dark">Unggah Archive Project (.zip / .tar.gz / .html)</h3>
-              <p class="text-xs text-neutral-secondary mt-1">
-                Dikirim langsung via <code class="font-mono">POST /api/v1/projects/upload</code> (maks 25 MB) untuk deploy tanpa GitHub.
+              <h3 class="text-sm font-extrabold text-neutral-dark">
+                {isDraggingArchive
+                  ? 'Lepaskan file di sini untuk mengunggah'
+                  : 'Unggah Archive Project (.zip / .tar.gz / .html)'}
+              </h3>
+              <p class="text-xs text-neutral-secondary mt-1 leading-relaxed">
+                Tarik &amp; lepas (drag &amp; drop) file ke area ini atau pilih file dari perangkat Anda (maks. 25 MB) untuk deploy langsung tanpa GitHub.
               </p>
             </div>
-            <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer transition-colors">
-              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
-              <span>Pilih File Project</span>
-              <input
-                id="upload-project-file"
-                type="file"
-                accept=".zip,.tar,.gz,.tgz,.html,.js"
-                onchange={handleBundleFileChange}
-                class="sr-only"
-              />
-            </label>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <label
+                for="upload-project-file"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+                <span>{uploadedFile ? 'Ganti File' : 'Pilih File Project'}</span>
+                <input
+                  bind:this={uploadInputEl}
+                  id="upload-project-file"
+                  type="file"
+                  accept={PROJECT_ARCHIVE_ACCEPT}
+                  onchange={handleBundleFileChange}
+                  class="sr-only"
+                />
+              </label>
+              {#if uploadedFile}
+                <button
+                  type="button"
+                  onclick={clearSelectedArchive}
+                  class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-border bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-xs font-bold text-neutral-dark cursor-pointer transition-colors"
+                >
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+                  <span>Hapus File</span>
+                </button>
+              {/if}
+            </div>
+            <p class="text-[11px] font-mono text-neutral-secondary">
+              Format didukung: .zip, .tar.gz, .tgz, .tar, .html, .htm (maks. 25 MB)
+            </p>
+            {#if uploadError}
+              <div role="alert" class="p-2.5 rounded-xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 text-left">
+                {uploadError}
+              </div>
+            {/if}
             {#if uploadedFile}
-              <div class="mt-2 p-2.5 rounded-xl bg-white border border-neutral-border text-xs font-mono text-neutral-dark">
-                Terpilih: <strong>{uploadedFile.name}</strong> ({Math.max(1, Math.round(uploadedFile.size / 1024))} KB)
+              <div class="mt-2 p-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-mono text-neutral-dark flex items-center justify-between gap-2 text-left">
+                <span class="truncate">
+                  Terpilih: <strong>{uploadedFile.name}</strong> ({formatArchiveSize(uploadedFile.size)})
+                </span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold flex-shrink-0">
+                  Siap Upload
+                </span>
               </div>
             {/if}
           </div>
@@ -511,7 +625,7 @@
         <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0 mt-0.5" aria-hidden="true">auto_awesome</span>
         <div class="text-xs text-neutral-secondary leading-relaxed">
           <strong class="text-neutral-dark block">Framework &amp; Build Output: Auto-Detect (Data Plane)</strong>
-          Tidak perlu memilih framework manual. Saat build berjalan, Data Plane otomatis memeriksa <code class="font-mono">package.json</code>, <code class="font-mono">go.mod</code>, lockfile, atau aset statis.
+          Tidak perlu memilih framework manual. Baik import GitHub, URL Git, maupun upload archive (<code class="font-mono">.zip / .tar.gz / .html</code>) melewati pipeline auto-detect &amp; container Data Plane yang sama dengan memeriksa <code class="font-mono">package.json</code>, <code class="font-mono">go.mod</code>, lockfile, atau aset statis.
         </div>
       </div>
 

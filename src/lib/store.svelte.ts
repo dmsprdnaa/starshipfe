@@ -39,7 +39,9 @@ import {
   DEFAULT_VPS_TEMPLATES,
   isDatabaseTransitioning,
   isTerminalStatus,
-  isVPSTransitioning
+  isVPSTransitioning,
+  MISSING_ARCHIVE_FILE_ERROR,
+  validateProjectArchiveFile
 } from './types';
 
 const SESSION_KEY = 'starship_session_v1';
@@ -1386,33 +1388,23 @@ class StarShipStore {
     artifact_name?: string;
   }): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
     if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    const fileError = validateProjectArchiveFile(input.file);
+    if (fileError || !input.file) {
+      return { error: fileError ?? MISSING_ARCHIVE_FILE_ERROR };
+    }
     try {
-      let body: FormData | {
-        name: string;
-        framework: string;
-        branch?: string;
-        artifact_name?: string;
-        env_vars: Record<string, string>;
-      };
-      if (input.file) {
-        const fd = new FormData();
-        fd.append('name', input.name.trim());
-        fd.append('framework', input.framework);
-        fd.append('branch', input.branch?.trim() || 'main');
-        fd.append('env_vars', JSON.stringify(input.env_vars));
-        fd.append('file', input.file);
-        body = fd;
-      } else {
-        body = {
-          name: input.name.trim(),
-          framework: input.framework,
-          branch: input.branch?.trim() || 'main',
-          artifact_name: input.artifact_name?.trim() || 'source-bundle.zip',
-          env_vars: input.env_vars
-        };
+      const fd = new FormData();
+      fd.append('name', input.name.trim());
+      fd.append('framework', input.framework);
+      fd.append('branch', input.branch?.trim() || 'main');
+      if (input.artifact_name?.trim()) {
+        fd.append('artifact_name', input.artifact_name.trim());
       }
-      const project = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, body);
-      this.projects = [project, ...this.projects];
+      fd.append('env_vars', JSON.stringify(input.env_vars));
+      fd.append('file', input.file);
+
+      const project = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, fd);
+      this.projects = [project, ...this.projects.filter((p) => p.id !== project.id)];
 
       try {
         const deployment = await controlPlaneApi.triggerDeployment(
@@ -1426,7 +1418,10 @@ class StarShipStore {
           this.scheduleProjectPoll(project.id);
         }
         await this.refreshWalletAndStats();
-        this.notify(`Bundle "${project.artifact_name}" diupload & deployment dimulai!`, 'success');
+        this.notify(
+          `Bundle "${project.artifact_name || input.file.name}" diupload & deployment dimulai!`,
+          'success'
+        );
         return { project, deployment };
       } catch (depErr) {
         const msg =
@@ -1436,6 +1431,50 @@ class StarShipStore {
       }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'Gagal mengunggah project.' };
+    }
+  }
+
+  async reuploadProjectAndDeploy(
+    projectId: string,
+    file: File
+  ): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
+    const fileError = validateProjectArchiveFile(file);
+    if (fileError) {
+      return { error: fileError };
+    }
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('artifact_name', file.name);
+
+      const updatedProject = await controlPlaneApi.reuploadProjectArchive(
+        this.apiBaseUrl,
+        this.token,
+        projectId,
+        fd
+      );
+      this.projects = this.projects.map((p) => (p.id === projectId ? updatedProject : p));
+
+      const depRes = await this.triggerDeployment(projectId, {
+        branch: updatedProject.branch || 'main'
+      });
+      if (depRes.deployment) {
+        await this.refreshWalletAndStats();
+        this.notify(
+          `Archive "${updatedProject.artifact_name || file.name}" diunggah ulang & deployment dimulai!`,
+          'success'
+        );
+      }
+      return {
+        project: updatedProject,
+        deployment: depRes.deployment,
+        error: depRes.error
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengunggah ulang archive project.';
+      this.notify(msg, 'error');
+      return { error: msg };
     }
   }
 

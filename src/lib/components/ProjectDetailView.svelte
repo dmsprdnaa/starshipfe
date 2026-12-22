@@ -2,10 +2,14 @@
   import { onMount } from 'svelte';
   import { starshipStore } from '../store.svelte';
   import {
+    formatArchiveSize,
     getFrameworkMeta,
     isDeploymentFailed,
     isDeploymentLiveReady,
     isTerminalStatus,
+    MISSING_ARCHIVE_FILE_ERROR,
+    PROJECT_ARCHIVE_ACCEPT,
+    validateProjectArchiveFile,
     type Deployment,
     type Project,
     type TerminalResult
@@ -61,6 +65,13 @@
   let envHasError = $state(false);
   let lastSyncedKey = '';
 
+  // Archive reupload state (for source_type === 'upload')
+  let reuploadFile = $state<File | null>(null);
+  let reuploadError = $state('');
+  let isReuploading = $state(false);
+  let isDraggingReupload = $state(false);
+  let reuploadInputEl = $state<HTMLInputElement | null>(null);
+
   $effect(() => {
     const syncKey = `${project.id}:${project.updated_at}`;
     if (syncKey !== lastSyncedKey) {
@@ -96,6 +107,11 @@
     Boolean(selectedDeployment && selectedDeployment.status === 'READY' && !activeIsLive)
   );
   let projectMeta = $derived(getFrameworkMeta(project.framework));
+  let buildingStatusLabel = $derived(
+    project.source_type === 'upload'
+      ? 'Sedang ekstrak archive, build & menyiapkan container...'
+      : 'Sedang clone, build & menyiapkan container Docker...'
+  );
 
   function isDataPlaneOfflineError(dep: Deployment | undefined): boolean {
     if (!dep || !isDeploymentFailed(dep)) return false;
@@ -247,6 +263,90 @@
       env_vars: editEnvVars
     });
     isSaving = false;
+  }
+
+  function applyReuploadFile(file: File | null) {
+    if (!file) return;
+    const err = validateProjectArchiveFile(file);
+    if (err) {
+      reuploadFile = null;
+      reuploadError = err;
+      if (reuploadInputEl) reuploadInputEl.value = '';
+      return;
+    }
+    reuploadError = '';
+    reuploadFile = file;
+  }
+
+  function clearReuploadFile() {
+    reuploadFile = null;
+    reuploadError = '';
+    if (reuploadInputEl) reuploadInputEl.value = '';
+  }
+
+  function handleReuploadFileChange(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    applyReuploadFile(input.files?.[0] ?? null);
+  }
+
+  function handleReuploadDragEnter(e: DragEvent) {
+    e.preventDefault();
+    isDraggingReupload = true;
+  }
+
+  function handleReuploadDragOver(e: DragEvent) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    isDraggingReupload = true;
+  }
+
+  function handleReuploadDragLeave(e: DragEvent) {
+    const related = e.relatedTarget as Node | null;
+    const container = e.currentTarget as HTMLElement | null;
+    if (!related || !container?.contains(related)) {
+      isDraggingReupload = false;
+    }
+  }
+
+  function handleReuploadDrop(e: DragEvent) {
+    e.preventDefault();
+    isDraggingReupload = false;
+    const file = e.dataTransfer?.files?.[0] ?? null;
+    if (file) {
+      applyReuploadFile(file);
+    }
+  }
+
+  async function handleReuploadSubmit(e: SubmitEvent) {
+    e.preventDefault();
+    if (isReuploading) return;
+    reuploadError = '';
+
+    if (!canDeploy) {
+      reuploadError =
+        eligibilityError || 'Project sedang di-suspend atau paket hosting belum aktif.';
+      return;
+    }
+
+    const fileError = validateProjectArchiveFile(reuploadFile);
+    if (fileError || !reuploadFile) {
+      reuploadError = reuploadFile ? fileError! : MISSING_ARCHIVE_FILE_ERROR;
+      return;
+    }
+
+    isReuploading = true;
+    const res = await starshipStore.reuploadProjectAndDeploy(project.id, reuploadFile);
+    isReuploading = false;
+
+    if (res.deployment) {
+      selectedDeploymentId = res.deployment.id;
+      clearReuploadFile();
+      activeTab = 'deployments';
+      return;
+    }
+    if (res.error) {
+      reuploadError = res.error;
+    }
   }
 
   async function confirmDelete() {
@@ -455,7 +555,7 @@
       <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="material-symbols-outlined text-[18px] text-amber-700 animate-spin flex-shrink-0" aria-hidden="true">progress_activity</span>
-          <span class="text-xs font-bold text-amber-900">Sedang clone, build &amp; menyiapkan container Docker...</span>
+          <span class="text-xs font-bold text-amber-900">{buildingStatusLabel}</span>
         </div>
         <span class="px-2.5 py-1 rounded-lg bg-white border border-amber-200 font-mono text-[11px] font-bold text-amber-900 flex-shrink-0">
           docker: {selectedDeployment?.docker_status || selectedDeployment?.status || 'BUILDING'}
@@ -658,7 +758,7 @@
             <div class="mx-6 mt-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 text-xs font-bold text-amber-900">
                 <span class="material-symbols-outlined text-[18px] text-amber-700 animate-spin" aria-hidden="true">progress_activity</span>
-                <span>Sedang clone, build &amp; menyiapkan container Docker...</span>
+                <span>{buildingStatusLabel}</span>
               </div>
               <span class="font-mono text-[11px] text-amber-800">
                 container_deployed: false • docker: {selectedDeployment.docker_status || selectedDeployment.status}
@@ -1021,20 +1121,107 @@
       </form>
 
       <aside class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
-        <h2 class="text-base font-extrabold text-neutral-dark">Auto-Deploy GitHub Webhook</h2>
-        <p class="text-xs text-neutral-secondary leading-relaxed">
-          Endpoint webhook di Control Plane aktif Anda untuk push otomatis pada branch <code class="font-mono text-neutral-dark">{project.branch || 'main'}</code>:
-        </p>
-        <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
-          <div>
-            <span class="font-bold text-neutral-dark block">Payload URL</span>
-            <code class="font-mono text-neutral-secondary break-all">{starshipStore.apiBaseUrl}/api/v1/webhooks/github</code>
+        {#if project.source_type === 'upload'}
+          <div class="space-y-1">
+            <h2 class="text-base font-extrabold text-neutral-dark">Unggah Ulang Archive Project</h2>
+            <p class="text-xs text-neutral-secondary leading-relaxed">
+              Perbarui source archive project (<code class="font-mono text-neutral-dark">{project.artifact_name || 'bundle.zip'}</code>) dengan file <code class="font-mono">.zip / .tar.gz / .html</code> baru (maks 25 MB) dan langsung jalankan deploy ulang via Data Plane.
+            </p>
           </div>
-          <div>
-            <span class="font-bold text-neutral-dark block">Content type &amp; Event</span>
-            <code class="font-mono text-neutral-secondary">application/json • Just the push event</code>
+
+          <form onsubmit={handleReuploadSubmit} class="space-y-4" novalidate>
+            <div
+              role="region"
+              aria-label="Area unggah ulang archive project"
+              ondragenter={handleReuploadDragEnter}
+              ondragover={handleReuploadDragOver}
+              ondragleave={handleReuploadDragLeave}
+              ondrop={handleReuploadDrop}
+              class="p-4 rounded-2xl border-2 border-dashed text-center space-y-3 transition-colors {isDraggingReupload
+                ? 'border-brand-red bg-brand-red-subtle/40'
+                : reuploadError
+                  ? 'border-red-300 bg-brand-red-subtle/20'
+                  : 'border-neutral-border bg-neutral-subtle/70'}"
+            >
+              <div class="w-10 h-10 rounded-2xl bg-brand-red-subtle text-brand-red mx-auto flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">upload_file</span>
+              </div>
+              <p class="text-[11px] text-neutral-secondary leading-snug">
+                Tarik &amp; lepas archive baru ke sini atau pilih file (<code class="font-mono">.zip, .tar.gz, .tgz, .tar, .html</code>).
+              </p>
+
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <label
+                  for="reupload-project-file"
+                  class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+                  <span>{reuploadFile ? 'Ganti File' : 'Pilih Archive Baru'}</span>
+                  <input
+                    bind:this={reuploadInputEl}
+                    id="reupload-project-file"
+                    type="file"
+                    accept={PROJECT_ARCHIVE_ACCEPT}
+                    onchange={handleReuploadFileChange}
+                    class="sr-only"
+                  />
+                </label>
+                {#if reuploadFile}
+                  <button
+                    type="button"
+                    onclick={clearReuploadFile}
+                    class="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-neutral-border bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-xs font-bold text-neutral-dark cursor-pointer transition-colors"
+                  >
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                    <span>Hapus</span>
+                  </button>
+                {/if}
+              </div>
+
+              {#if reuploadFile}
+                <div class="p-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-mono text-neutral-dark flex items-center justify-between gap-2 text-left">
+                  <span class="truncate">
+                    <strong>{reuploadFile.name}</strong> ({formatArchiveSize(reuploadFile.size)})
+                  </span>
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold flex-shrink-0">
+                    Siap
+                  </span>
+                </div>
+              {/if}
+            </div>
+
+            {#if reuploadError}
+              <div role="alert" class="p-3 rounded-xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800">
+                {reuploadError}
+              </div>
+            {/if}
+
+            <button
+              type="submit"
+              disabled={isReuploading || !canDeploy}
+              title={eligibilityError || undefined}
+              class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm cursor-pointer transition-colors"
+            >
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">rocket_launch</span>
+              <span>{isReuploading ? 'Mengunggah & Deploy...' : 'Unggah & Deploy Ulang'}</span>
+            </button>
+          </form>
+        {:else}
+          <h2 class="text-base font-extrabold text-neutral-dark">Auto-Deploy GitHub Webhook</h2>
+          <p class="text-xs text-neutral-secondary leading-relaxed">
+            Endpoint webhook di Control Plane aktif Anda untuk push otomatis pada branch <code class="font-mono text-neutral-dark">{project.branch || 'main'}</code>:
+          </p>
+          <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2 text-xs">
+            <div>
+              <span class="font-bold text-neutral-dark block">Payload URL</span>
+              <code class="font-mono text-neutral-secondary break-all">{starshipStore.apiBaseUrl}/api/v1/webhooks/github</code>
+            </div>
+            <div>
+              <span class="font-bold text-neutral-dark block">Content type &amp; Event</span>
+              <code class="font-mono text-neutral-secondary">application/json • Just the push event</code>
+            </div>
           </div>
-        </div>
+        {/if}
       </aside>
     </div>
   {/if}

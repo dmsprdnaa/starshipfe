@@ -639,7 +639,12 @@ export const RESERVED_ENV_KEYS = new Set([
   'GIT_TEMPLATE_DIR',
   'GIT_CONFIG_PARAMETERS',
   'GIT_CONFIG_COUNT',
-  'GIT_ASKPASS'
+  'GIT_ASKPASS',
+  'NODE_OPTIONS',
+  'GOMEMLIMIT',
+  'GOMAXPROCS',
+  'GOGC',
+  'NPM_CONFIG_USERCONFIG'
 ]);
 
 export function validateEnvKey(key: string): string | null {
@@ -695,6 +700,48 @@ export function isDatabaseTransitioning(status: string): boolean {
 
 export function formatIDR(amount: number): string {
   return `Rp ${Math.round(amount).toLocaleString('id-ID')}`;
+}
+
+export const MAX_PROJECT_ARCHIVE_BYTES = 25 * 1024 * 1024;
+export const ALLOWED_ARCHIVE_EXTENSIONS = [
+  '.zip',
+  '.tar.gz',
+  '.tgz',
+  '.tar',
+  '.html',
+  '.htm'
+] as const;
+export const PROJECT_ARCHIVE_ACCEPT = '.zip,.tar,.gz,.tgz,.html,.htm';
+export const MISSING_ARCHIVE_FILE_ERROR =
+  'Pilih file archive project (.zip, .tar.gz, .tgz, .tar, atau .html) terlebih dahulu.';
+
+/** Validates client-side archive extension and 25 MB max size before upload. */
+export function validateProjectArchiveFile(file: File | null | undefined): string | null {
+  if (!file) {
+    return MISSING_ARCHIVE_FILE_ERROR;
+  }
+  const lowerName = file.name.toLowerCase();
+  const hasAllowedExt = ALLOWED_ARCHIVE_EXTENSIONS.some(
+    (ext) => lowerName.endsWith(ext) && lowerName.length > ext.length
+  );
+  if (!hasAllowedExt) {
+    return `Format file "${file.name}" tidak didukung. Gunakan file .zip, .tar.gz, .tgz, .tar, .html, atau .htm.`;
+  }
+  if (file.size <= 0) {
+    return `File "${file.name}" kosong (0 bytes). Pilih file archive project yang valid.`;
+  }
+  if (file.size > MAX_PROJECT_ARCHIVE_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+    return `Ukuran file "${file.name}" (${sizeMb} MB) melebihi batas maksimal 25 MB.`;
+  }
+  return null;
+}
+
+export function formatArchiveSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 export const DEFAULT_HOSTING_PACKAGES: HostingPackage[] = [

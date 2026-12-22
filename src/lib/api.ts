@@ -303,6 +303,23 @@ export const controlPlaneApi = {
     });
   },
 
+  reuploadProjectArchive(
+    baseUrl: string,
+    token: string,
+    projectId: string,
+    formData: FormData
+  ): Promise<Project> {
+    return request<Project>(
+      baseUrl,
+      `/api/v1/projects/${encodeURIComponent(projectId)}/upload`,
+      {
+        method: 'POST',
+        token,
+        body: formData
+      }
+    );
+  },
+
   listProjectDomains(baseUrl: string, token: string, projectId: string): Promise<ProjectDomain[]> {
     return request<ProjectDomain[]>(
       baseUrl,
