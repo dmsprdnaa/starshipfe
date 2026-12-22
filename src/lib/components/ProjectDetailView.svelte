@@ -27,8 +27,9 @@
     onGoToBilling?: () => void;
   } = $props();
 
+  let isProjectSuspended = $derived((project.status || '').toLowerCase() === 'suspended');
   let eligibilityError = $derived(starshipStore.hostingEligibilityError);
-  let canDeploy = $derived(starshipStore.canCreateHostingResource);
+  let canDeploy = $derived(starshipStore.canCreateHostingResource && !isProjectSuspended);
 
   let activeTab = $state<'deployments' | 'domains' | 'terminal' | 'settings'>('deployments');
   let selectedDeploymentId = $state<string | null>(null);
@@ -296,6 +297,9 @@
               Upload: {project.artifact_name || 'bundle.zip'}
             </span>
           {/if}
+          {#if isProjectSuspended}
+            <StatusBadge status="suspended" />
+          {/if}
         </div>
         <p class="mt-1 font-mono text-xs text-neutral-secondary break-all">
           {project.repo_url} • branch <strong class="text-neutral-dark">{project.branch || 'main'}</strong>
@@ -335,7 +339,23 @@
       </div>
     </div>
 
-    {#if eligibilityError}
+    {#if isProjectSuspended}
+      <div role="alert" class="p-3.5 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3 text-xs text-red-900">
+        <div>
+          <strong class="block font-extrabold">Project ini di-suspend sementara ({starshipStore.suspensionDeadline?.remainingText || 'batas waktu 72 jam'})</strong>
+          <span>{project.suspend_reason || 'Saldo habis — isi saldo via WhatsApp Admin sebelum 3 hari agar tidak dihapus otomatis.'}</span>
+        </div>
+        {#if onGoToBilling}
+          <button
+            type="button"
+            onclick={onGoToBilling}
+            class="px-3 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Top Up Sekarang →
+          </button>
+        {/if}
+      </div>
+    {:else if eligibilityError}
       <div role="status" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
         <div class="flex items-start gap-2 min-w-0">
           <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>

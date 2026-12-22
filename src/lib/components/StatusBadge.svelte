@@ -184,6 +184,20 @@
       border: 'border-red-200',
       dot: 'bg-red-600',
       label: 'ERROR'
+    },
+    suspended: {
+      bg: 'bg-red-50',
+      text: 'text-red-800',
+      border: 'border-red-200',
+      dot: 'bg-red-600',
+      label: 'SUSPENDED'
+    },
+    SUSPENDED: {
+      bg: 'bg-red-50',
+      text: 'text-red-800',
+      border: 'border-red-200',
+      dot: 'bg-red-600',
+      label: 'SUSPENDED'
     }
   };
 

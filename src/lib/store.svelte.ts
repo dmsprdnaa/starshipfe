@@ -8,6 +8,7 @@ import type {
   DatabaseQuota,
   DatabaseSchemaResult,
   Deployment,
+  DowngradeSelectionDetails,
   GitHubBranch,
   GitHubRepo,
   HealthStatus,
@@ -29,6 +30,7 @@ import type {
   VPSPlan,
   VPSTemplate,
   WalletTransaction,
+  WhatsAppTopUpRedirect,
   WorkerNode
 } from './types';
 import {
@@ -104,6 +106,7 @@ class StarShipStore {
   nodes = $state<WorkerNode[]>([]);
   streamRoutes = $state<StreamRoute[]>([]);
   billing = $state<BillingOverview | null>(null);
+  manualTopUp = $state<WhatsAppTopUpRedirect | null>(null);
   hostingPackages = $state<HostingPackage[]>(DEFAULT_HOSTING_PACKAGES);
   dashboardStats = $state<DashboardStats | null>(null);
   walletBalance = $state<number>(0);
@@ -187,11 +190,87 @@ class StarShipStore {
     return this.walletBalance > 0 && this.walletBalance >= this.minimumRequiredBalance;
   }
 
+  get isAccountSuspended(): boolean {
+    const subStatus = (this.billing?.subscription?.status || '').trim().toLowerCase();
+    if (subStatus === 'suspended') return true;
+    return (
+      this.projects.some((p) => (p.status || '').toLowerCase() === 'suspended') ||
+      this.databases.some((d) => (d.status || '').toLowerCase() === 'suspended') ||
+      this.vpsInstances.some(
+        (v) => Boolean(v.suspended_at) && !String(v.suspended_at).startsWith('0001-01-01')
+      )
+    );
+  }
+
+  get suspensionDeadline(): {
+    suspendedAt?: string;
+    deadline?: Date;
+    reason?: string;
+    remainingText: string;
+  } | null {
+    const candidates: Array<{ at: string; reason?: string }> = [];
+    const sub = this.billing?.subscription;
+    if (sub?.status?.toLowerCase() === 'suspended' && sub.suspended_at && !sub.suspended_at.startsWith('0001-01-01')) {
+      candidates.push({ at: sub.suspended_at, reason: sub.suspend_reason });
+    }
+    for (const p of this.projects) {
+      if (p.suspended_at && !p.suspended_at.startsWith('0001-01-01')) {
+        candidates.push({ at: p.suspended_at, reason: p.suspend_reason });
+      }
+    }
+    for (const d of this.databases) {
+      if (d.suspended_at && !d.suspended_at.startsWith('0001-01-01')) {
+        candidates.push({ at: d.suspended_at, reason: d.suspended_reason });
+      }
+    }
+    for (const v of this.vpsInstances) {
+      if (v.suspended_at && !v.suspended_at.startsWith('0001-01-01')) {
+        candidates.push({ at: v.suspended_at, reason: v.suspend_reason });
+      }
+    }
+    if (candidates.length === 0) {
+      if (!this.isAccountSuspended) return null;
+      return {
+        reason: sub?.suspend_reason || 'Saldo habis — layanan di-suspend sementara',
+        remainingText: 'maksimal 3 hari (72 jam) sejak suspend'
+      };
+    }
+    candidates.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+    const earliest = candidates[0];
+    const suspendedMs = new Date(earliest.at).getTime();
+    const deadlineMs = suspendedMs + 72 * 3600 * 1000;
+    const diffMs = deadlineMs - Date.now();
+    let remainingText = 'batas waktu 3 hari telah lewat — segera isi saldo';
+    if (diffMs > 0) {
+      const totalMins = Math.floor(diffMs / 60_000);
+      const days = Math.floor(totalMins / (24 * 60));
+      const hours = Math.floor((totalMins % (24 * 60)) / 60);
+      const mins = totalMins % 60;
+      if (days > 0) {
+        remainingText = `${days} hari ${hours} jam lagi`;
+      } else if (hours > 0) {
+        remainingText = `${hours} jam ${mins} menit lagi`;
+      } else {
+        remainingText = `${Math.max(1, mins)} menit lagi`;
+      }
+    }
+    return {
+      suspendedAt: earliest.at,
+      deadline: new Date(deadlineMs),
+      reason: earliest.reason,
+      remainingText
+    };
+  }
+
   get canCreateHostingResource(): boolean {
     return this.hasActiveHostingPlan && this.hasSufficientBalance;
   }
 
   get hostingEligibilityError(): string {
+    if (this.billing?.subscription?.status?.toLowerCase() === 'suspended') {
+      const dl = this.suspensionDeadline;
+      return `Paket hosting sedang di-suspend karena saldo habis. Isi saldo via WhatsApp Admin (${dl?.remainingText || 'maks. 3 hari'}) agar layanan aktif kembali dan tidak terhapus otomatis.`;
+    }
     if (!this.hasActiveHostingPlan) {
       if (this.walletBalance <= 0) {
         return 'Saldo akun masih Rp 0 dan belum ada paket hosting aktif. Pastikan saldo terisi lalu pilih & aktifkan paket (Starter atau Menengah) di menu Saldo & Paket.';
@@ -299,6 +378,7 @@ class StarShipStore {
     this.deploymentsByProject = {};
     this.projectDomainsByProject = {};
     this.billing = null;
+    this.manualTopUp = null;
     this.dashboardStats = null;
     this.walletBalance = 0;
     this.walletTransactions = [];
@@ -382,12 +462,7 @@ class StarShipStore {
     }
   }
 
-  async signInWithGoogle(input: {
-    code?: string;
-    token?: string;
-    email?: string;
-    name?: string;
-  }): Promise<{ ok: boolean; error?: string }> {
+  async signInWithGoogle(input: { code: string }): Promise<{ ok: boolean; error?: string }> {
     try {
       const auth = await controlPlaneApi.loginWithGoogle(this.apiBaseUrl, input);
       this.token = auth.token;
@@ -603,6 +678,9 @@ class StarShipStore {
         if (typeof billingRes.value.balance_idr === 'number') {
           this.walletBalance = billingRes.value.balance_idr;
         }
+        if (billingRes.value.manual_topup) {
+          this.manualTopUp = billingRes.value.manual_topup;
+        }
       }
       if (vpsRes.status === 'fulfilled') {
         this.vpsInstances = vpsRes.value ?? [];
@@ -625,6 +703,9 @@ class StarShipStore {
       if (walletRes.status === 'fulfilled') {
         this.walletBalance = walletRes.value.balance_idr;
         this.walletTransactions = walletRes.value.transactions ?? [];
+        if (walletRes.value.manual_topup) {
+          this.manualTopUp = walletRes.value.manual_topup;
+        }
       }
       if (dbRes.status === 'fulfilled') {
         this.databases = dbRes.value.databases ?? [];
@@ -737,7 +818,11 @@ class StarShipStore {
   async refreshBilling(): Promise<void> {
     if (!this.token) return;
     try {
-      this.billing = await controlPlaneApi.getBilling(this.apiBaseUrl, this.token);
+      const b = await controlPlaneApi.getBilling(this.apiBaseUrl, this.token);
+      this.billing = b;
+      if (b.manual_topup) {
+        this.manualTopUp = b.manual_topup;
+      }
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal memuat data billing.', 'error');
     }
@@ -977,6 +1062,9 @@ class StarShipStore {
     if (walletRes.status === 'fulfilled') {
       this.walletBalance = walletRes.value.balance_idr;
       this.walletTransactions = walletRes.value.transactions ?? [];
+      if (walletRes.value.manual_topup) {
+        this.manualTopUp = walletRes.value.manual_topup;
+      }
     }
     if (statsRes.status === 'fulfilled') {
       this.dashboardStats = statsRes.value;
@@ -984,88 +1072,95 @@ class StarShipStore {
     }
     if (billingRes.status === 'fulfilled') {
       this.billing = billingRes.value;
+      if (billingRes.value.manual_topup) {
+        this.manualTopUp = billingRes.value.manual_topup;
+      }
     }
   }
 
-  async topUpWallet(
-    amount_idr: number,
-    payment_method = 'qris'
-  ): Promise<{ ok: boolean; error?: string }> {
-    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
+  async getWhatsAppTopUpRedirect(input?: {
+    amount_idr?: number;
+    note?: string;
+  }): Promise<{ redirect?: WhatsAppTopUpRedirect; error?: string }> {
+    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
     try {
-      const res = await controlPlaneApi.topUpWallet(this.apiBaseUrl, this.token, {
-        amount_idr,
-        payment_method
-      });
-      this.walletBalance = res.balance_idr;
-      this.walletTransactions = res.transactions ?? [];
-      if (this.user) {
-        this.user = { ...this.user, balance_idr: res.balance_idr };
-        this.persistSession();
+      const redirect = await controlPlaneApi.getWhatsAppTopUpRedirect(
+        this.apiBaseUrl,
+        this.token,
+        input
+      );
+      if (!input?.amount_idr && !input?.note) {
+        this.manualTopUp = redirect;
       }
-      await this.refreshWalletAndStats();
-      this.notify(`Top up berhasil! Saldo sekarang tersedia untuk deploy & VPS.`, 'success');
-      return { ok: true };
+      return { redirect };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Top up gagal.';
+      const msg = err instanceof Error ? err.message : 'Gagal menyiapkan tautan WhatsApp Top Up.';
       this.notify(msg, 'error');
-      return { ok: false, error: msg };
+      return { error: msg };
     }
   }
 
   async subscribePackage(
     plan: PlanType,
-    billingMode: 'payg' | 'monthly' = 'payg'
-  ): Promise<{ ok: boolean; error?: string }> {
+    billingMode: 'payg' | 'monthly' = 'payg',
+    options?: { keep_project_ids?: string[]; keep_database_ids?: string[] }
+  ): Promise<{ ok: boolean; downgrade?: DowngradeSelectionDetails; error?: string }> {
     if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
     try {
       const overview = await controlPlaneApi.subscribePackage(
         this.apiBaseUrl,
         this.token,
         plan,
-        billingMode
+        billingMode,
+        options
       );
       this.billing = overview;
       if (typeof overview.balance_idr === 'number') {
         this.walletBalance = overview.balance_idr;
       }
-      await Promise.allSettled([this.refreshWalletAndStats(), this.refreshDatabases()]);
+      if (overview.manual_topup) {
+        this.manualTopUp = overview.manual_topup;
+      }
+      await Promise.allSettled([
+        this.refreshWalletAndStats(),
+        this.refreshDatabases(),
+        this.refreshVPS()
+      ]);
+      if (options?.keep_project_ids !== undefined) {
+        try {
+          const freshProjects = await controlPlaneApi.listProjects(this.apiBaseUrl, this.token);
+          this.projects = freshProjects ?? [];
+        } catch {
+          // ignore refresh errors
+        }
+      }
       const hourly = overview.subscription?.hourly_rate_idr ?? 0;
       const cap = overview.subscription?.monthly_cap_idr ?? 0;
+      const pausedText = overview.billing_paused
+        ? ' (pemotongan saldo dijeda sampai ada project deploy/DB aktif)'
+        : '';
       this.notify(
         billingMode === 'payg' && hourly > 0
-          ? `Paket ${plan.toUpperCase()} aktif (Pay-As-You-Go Rp ${hourly}/jam • cap maks. Rp ${cap.toLocaleString('id-ID')}/bln).`
+          ? `Paket ${plan.toUpperCase()} aktif (Pay-As-You-Go Rp ${hourly}/jam • cap maks. Rp ${cap.toLocaleString('id-ID')}/bln)${pausedText}.`
           : `Paket ${plan.toUpperCase()} aktif.`,
         'success'
       );
       return { ok: true };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal mengaktifkan paket hosting.';
-      this.notify(msg, 'error');
-      return { ok: false, error: msg };
-    }
-  }
-
-  async tickBillingUsage(hours = 1): Promise<{ ok: boolean; error?: string }> {
-    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
-    try {
-      const res = await controlPlaneApi.tickBillingUsage(this.apiBaseUrl, this.token, hours);
-      if (res.overview) {
-        this.billing = res.overview;
-        if (typeof res.overview.balance_idr === 'number') {
-          this.walletBalance = res.overview.balance_idr;
-        }
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.data &&
+        typeof err.data === 'object' &&
+        (err.data as Partial<DowngradeSelectionDetails>).downgrade_required
+      ) {
+        return {
+          ok: false,
+          downgrade: err.data as DowngradeSelectionDetails,
+          error: err.message
+        };
       }
-      await this.refreshWalletAndStats();
-      this.notify(
-        res.cap_reached
-          ? `Simulasi +${hours} jam selesai — batas bulanan Rp ${res.monthly_cap_idr.toLocaleString('id-ID')} sudah tercapai (tagihan sisa bulan Rp 0).`
-          : `Simulasi pemakaian +${hours} jam ditagih Rp ${res.charged_idr.toLocaleString('id-ID')} (total bulan ini Rp ${res.current_spend_idr.toLocaleString('id-ID')}/${res.monthly_cap_idr.toLocaleString('id-ID')}).`,
-        res.cap_reached ? 'info' : 'success'
-      );
-      return { ok: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal mensimulasikan tagihan per jam.';
+      const msg = err instanceof Error ? err.message : 'Gagal mengaktifkan paket hosting.';
       this.notify(msg, 'error');
       return { ok: false, error: msg };
     }
@@ -1263,32 +1358,6 @@ class StarShipStore {
       const msg = err instanceof Error ? err.message : 'Gagal memperbarui database.';
       this.notify(msg, 'error');
       return { error: msg };
-    }
-  }
-
-  async tickDatabaseUsage(
-    dbId: string,
-    hours = 1
-  ): Promise<{ ok: boolean; error?: string }> {
-    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
-    try {
-      const res = await controlPlaneApi.tickDatabaseUsage(this.apiBaseUrl, this.token, dbId, hours);
-      this.databases = this.databases.map((d) => (d.id === dbId ? res.database : d));
-      this.walletBalance = res.balance_idr;
-      await this.refreshWalletAndStats();
-      this.notify(
-        res.charged_idr > 0
-          ? `Meter DBaaS ${res.hours_billed} jam: dipotong Rp ${res.charged_idr.toLocaleString('id-ID')}.${res.cap_reached ? ' Cap bulanan tercapai!' : ''}`
-          : res.cap_reached
-            ? 'Cap bulanan database sudah tercapai (Rp 0 dipotong).'
-            : 'Tidak ada tagihan PAYG untuk database ini.',
-        'info'
-      );
-      return { ok: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menjalankan tick tagihan database.';
-      this.notify(msg, 'error');
-      return { ok: false, error: msg };
     }
   }
 
@@ -1597,29 +1666,6 @@ class StarShipStore {
     }
   }
 
-  async tickVPSUsage(vpsId: string, hours = 1): Promise<{ ok: boolean; error?: string }> {
-    if (!this.token) return { ok: false, error: 'Sesi login tidak ditemukan.' };
-    try {
-      const res = await controlPlaneApi.tickVPSUsage(this.apiBaseUrl, this.token, vpsId, hours);
-      this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? res.vps : v));
-      this.walletBalance = res.balance_idr;
-      await this.refreshWalletAndStats();
-      this.notify(
-        res.charged_idr > 0
-          ? `Meter VPS ${res.hours_billed} jam: dipotong Rp ${res.charged_idr.toLocaleString('id-ID')}.${res.cap_reached ? ' Cap bulanan tercapai!' : ''}`
-          : res.cap_reached
-            ? 'Cap bulanan VPS sudah tercapai (Rp 0 dipotong).'
-            : 'Tidak ada tagihan PAYG untuk VPS ini.',
-        'info'
-      );
-      return { ok: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menjalankan tick tagihan VPS.';
-      this.notify(msg, 'error');
-      return { ok: false, error: msg };
-    }
-  }
-
   async createProjectAndDeploy(input: {
     name: string;
     repo_url: string;
@@ -1744,33 +1790,6 @@ class StarShipStore {
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghapus project.', 'error');
       return false;
-    }
-  }
-
-  async createCheckout(plan: PlanType): Promise<{ checkout_url?: string; error?: string }> {
-    if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
-    try {
-      const returnUrl = typeof window !== 'undefined' ? window.location.href : 'http://localhost:5173/#/dashboard';
-      const res = await controlPlaneApi.createCheckout(
-        this.apiBaseUrl,
-        this.token,
-        plan,
-        returnUrl
-      );
-      return { checkout_url: res.checkout_url };
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Gagal membuat sesi checkout.' };
-    }
-  }
-
-  async applyPlanDevWebhook(plan: PlanType): Promise<void> {
-    if (!this.user) return;
-    try {
-      await controlPlaneApi.simulateBillingWebhook(this.apiBaseUrl, this.user.id, plan);
-      await this.refreshBilling();
-      this.notify(`Paket diperbarui ke ${plan.toUpperCase()} via webhook Control Plane.`, 'success');
-    } catch (err) {
-      this.notify(err instanceof Error ? err.message : 'Gagal memproses webhook billing.', 'error');
     }
   }
 

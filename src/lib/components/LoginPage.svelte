@@ -7,11 +7,8 @@
   let name = $state('');
   let email = $state('');
   let password = $state('');
-  let githubCredential = $state('gho_mock_developer_token');
-  let showGitHubOptions = $state(false);
-  let googleEmail = $state('developer@gmail.com');
-  let googleName = $state('Developer StarShip');
-  let showGoogleOptions = $state(false);
+  let githubCredential = $state('');
+  let showGitHubTokenInput = $state(false);
   let formError = $state('');
   let isSubmitting = $state(false);
 
@@ -54,36 +51,25 @@
     formError = '';
     isSubmitting = true;
     const urlRes = await starshipStore.getGitHubOAuthURL('starship_gh_login');
+    isSubmitting = false;
     if (urlRes.error || !urlRes.url) {
-      isSubmitting = false;
       formError = urlRes.error ?? 'Gagal mengambil GitHub Auth URL dari Control Plane.';
       return;
     }
-
-    if (!urlRes.url.includes('client_id=mock_client_id') && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
       window.location.href = urlRes.url;
-      return;
     }
-
-    // Fallback dev demo when GITHUB_CLIENT_ID is not yet set in Control Plane
-    const trimmed = githubCredential.trim() || 'gho_mock_developer_token';
-    const isToken = trimmed.startsWith('gho_') || trimmed.startsWith('ghp_');
-    const res = await starshipStore.signInWithGitHub(
-      isToken ? { token: trimmed } : { code: trimmed }
-    );
-    isSubmitting = false;
-    if (!res.ok) {
-      formError = res.error ?? 'Autentikasi GitHub gagal.';
-      return;
-    }
-    onNavigate('dashboard');
   }
 
   async function handleManualGitHubCredential() {
     if (isSubmitting) return;
+    const trimmed = githubCredential.trim();
+    if (!trimmed) {
+      formError = 'Masukkan GitHub Personal Access Token (ghp_...) atau OAuth Code yang valid.';
+      return;
+    }
     formError = '';
     isSubmitting = true;
-    const trimmed = githubCredential.trim() || 'gho_mock_developer_token';
     const isToken = trimmed.startsWith('gho_') || trimmed.startsWith('ghp_');
     const res = await starshipStore.signInWithGitHub(
       isToken ? { token: trimmed } : { code: trimmed }
@@ -101,38 +87,13 @@
     formError = '';
     isSubmitting = true;
     const urlRes = await starshipStore.getGoogleOAuthURL('starship_google_oauth');
-    if (
-      !urlRes.error &&
-      urlRes.url &&
-      !urlRes.url.includes('client_id=mock_google_client_id') &&
-      typeof window !== 'undefined'
-    ) {
-      window.location.href = urlRes.url;
-      return;
-    }
-
-    const res = await starshipStore.signInWithGoogle({
-      token: 'google_demo_oauth_token',
-      email: googleEmail.trim() || undefined,
-      name: googleName.trim() || undefined
-    });
     isSubmitting = false;
-    if (!res.ok) {
-      formError = res.error ?? 'Autentikasi Google gagal.';
+    if (urlRes.error || !urlRes.url) {
+      formError = urlRes.error ?? 'Login Google OAuth belum tersedia di server.';
       return;
     }
-    onNavigate('dashboard');
-  }
-
-  async function handleOpenGoogleOAuthUrl() {
-    const res = await starshipStore.getGoogleOAuthURL();
-    if (res.error) {
-      formError = res.error;
-      return;
-    }
-    if (res.url && typeof window !== 'undefined') {
-      starshipStore.notify(`Google OAuth URL: ${res.url}`, 'info');
-      window.open(res.url, '_blank', 'noopener,noreferrer');
+    if (typeof window !== 'undefined') {
+      window.location.href = urlRes.url;
     }
   }
 
@@ -222,33 +183,26 @@
         </button>
       </div>
 
-      <div class="flex items-center justify-between text-[11px] text-neutral-secondary px-1">
+      <div class="flex items-center justify-end text-[11px] text-neutral-secondary px-1">
         <button
           type="button"
-          onclick={() => (showGitHubOptions = !showGitHubOptions)}
+          onclick={() => (showGitHubTokenInput = !showGitHubTokenInput)}
           class="font-semibold text-neutral-dark hover:text-brand-red cursor-pointer"
         >
-          {showGitHubOptions ? 'Tutup GitHub Token' : 'Atur GitHub Token'}
-        </button>
-        <button
-          type="button"
-          onclick={() => (showGoogleOptions = !showGoogleOptions)}
-          class="font-semibold text-brand-red hover:underline cursor-pointer"
-        >
-          {showGoogleOptions ? 'Tutup Opsi Google' : 'Atur Akun / URL Google'}
+          {showGitHubTokenInput ? 'Tutup Input PAT GitHub' : 'Masuk dengan PAT GitHub (ghp_...)'}
         </button>
       </div>
 
-      {#if showGitHubOptions}
+      {#if showGitHubTokenInput}
         <div class="p-3.5 rounded-xl bg-neutral-subtle border border-neutral-border space-y-2.5">
           <label for={`${panelMode}-gh-token-input`} class="block text-xs font-bold text-neutral-dark">
-            GitHub Token (<code class="font-mono">gho_mock_*</code> / <code class="font-mono">ghp_*</code>) atau OAuth Code
+            GitHub Personal Access Token (<code class="font-mono">ghp_...</code> / <code class="font-mono">gho_...</code>)
           </label>
           <input
             id={`${panelMode}-gh-token-input`}
-            type="text"
+            type="password"
             bind:value={githubCredential}
-            placeholder="gho_mock_developer_token"
+            placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
             class="w-full px-3 py-2 rounded-lg bg-white border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:ring-2 focus:ring-brand-red/15"
           />
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -257,7 +211,7 @@
               onclick={handleManualGitHubCredential}
               class="px-3 py-1.5 rounded-lg bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer"
             >
-              Masuk dengan Token / Code
+              Masuk dengan Token
             </button>
             <button
               type="button"
@@ -267,40 +221,6 @@
               Lihat URL OAuth GitHub →
             </button>
           </div>
-        </div>
-      {/if}
-
-      {#if showGoogleOptions}
-        <div class="p-3.5 rounded-xl bg-neutral-subtle border border-neutral-border space-y-2.5">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label for={`${panelMode}-google-email-input`} class="block text-[11px] font-bold text-neutral-dark mb-1">Email Google Demo</label>
-              <input
-                id={`${panelMode}-google-email-input`}
-                type="email"
-                bind:value={googleEmail}
-                placeholder="developer@gmail.com"
-                class="w-full px-3 py-2 rounded-lg bg-white border border-neutral-border text-xs text-neutral-dark"
-              />
-            </div>
-            <div>
-              <label for={`${panelMode}-google-name-input`} class="block text-[11px] font-bold text-neutral-dark mb-1">Nama Tampilan</label>
-              <input
-                id={`${panelMode}-google-name-input`}
-                type="text"
-                bind:value={googleName}
-                placeholder="Developer StarShip"
-                class="w-full px-3 py-2 rounded-lg bg-white border border-neutral-border text-xs text-neutral-dark"
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onclick={handleOpenGoogleOAuthUrl}
-            class="text-xs font-semibold text-brand-red hover:underline cursor-pointer"
-          >
-            Ambil URL OAuth Google (<code class="font-mono">GET /api/v1/auth/google/url</code>) →
-          </button>
         </div>
       {/if}
     </div>

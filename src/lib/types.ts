@@ -91,6 +91,8 @@ export interface VPSInstance {
   hours_billed?: number;
   last_billed_at?: string;
   billing_period_end?: string;
+  suspended_at?: string;
+  suspend_reason?: string;
   payment_status: string;
   status: VPSStatus;
   active_job_id?: string;
@@ -164,6 +166,9 @@ export interface Project {
   source_type?: string;
   artifact_name?: string;
   env_vars: Record<string, string>;
+  status?: string;
+  suspended_at?: string;
+  suspend_reason?: string;
   created_at: string;
   updated_at: string;
 }
@@ -242,6 +247,8 @@ export interface ManagedDatabase {
   billing_period_end?: string;
   status: string;
   last_error?: string;
+  suspended_at?: string;
+  suspended_reason?: string;
   created_at: string;
   updated_at: string;
 }
@@ -268,24 +275,45 @@ export interface DatabaseListResult {
   addon_plans?: DatabaseAddonPlan[];
 }
 
-export interface DatabaseBillingTickResult {
-  database: ManagedDatabase;
-  hours_billed: number;
-  charged_idr: number;
-  cap_reached: boolean;
-  monthly_cap_idr: number;
-  current_spend_idr: number;
-  balance_idr: number;
+export interface WhatsAppTopUpRedirect {
+  enabled: boolean;
+  mode: string;
+  whatsapp_number: string;
+  whatsapp_url: string;
+  message_template: string;
+  amount_idr?: number;
+  manual_admin_only: boolean;
 }
 
-export interface VPSBillingTickResult {
-  vps: VPSInstance;
-  hours_billed: number;
-  charged_idr: number;
-  cap_reached: boolean;
-  monthly_cap_idr: number;
-  current_spend_idr: number;
-  balance_idr: number;
+export interface DowngradeProjectCandidate {
+  id: string;
+  name: string;
+  repo_url: string;
+  framework: string;
+  status?: string;
+}
+
+export interface DowngradeDatabaseCandidate {
+  id: string;
+  name: string;
+  engine: DatabaseEngine;
+  version: string;
+  storage_gb: number;
+  project_id?: string;
+  status: string;
+}
+
+export interface DowngradeSelectionDetails {
+  downgrade_required: boolean;
+  target_plan: string;
+  max_websites: number;
+  max_databases: number;
+  current_websites: number;
+  current_databases: number;
+  excess_websites: number;
+  excess_databases: number;
+  projects: DowngradeProjectCandidate[];
+  databases: DowngradeDatabaseCandidate[];
 }
 
 export interface SQLColumnSchema {
@@ -358,6 +386,7 @@ export interface WalletTransaction {
 export interface WalletOverview {
   balance_idr: number;
   transactions: WalletTransaction[];
+  manual_topup?: WhatsAppTopUpRedirect;
 }
 
 export interface DashboardStats {
@@ -471,6 +500,8 @@ export interface Subscription {
   hours_billed?: number;
   last_billed_at?: string;
   current_period_end: string;
+  suspended_at?: string;
+  suspend_reason?: string;
   stripe_customer_id?: string;
   stripe_subscription_id?: string;
 }
@@ -486,15 +517,9 @@ export interface BillingOverview {
   subscription: Subscription;
   usage: UsageStats;
   balance_idr?: number;
-}
-
-export interface TickUsageResult {
-  overview: BillingOverview;
-  hours_billed: number;
-  charged_idr: number;
-  cap_reached: boolean;
-  monthly_cap_idr: number;
-  current_spend_idr: number;
+  billing_paused?: boolean;
+  billing_status?: string;
+  manual_topup?: WhatsAppTopUpRedirect;
 }
 
 export const FRAMEWORK_META: Record<

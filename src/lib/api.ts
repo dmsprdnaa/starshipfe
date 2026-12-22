@@ -5,7 +5,6 @@ import type {
   CreateStreamRouteInput,
   DashboardStats,
   DatabaseAddonPlan,
-  DatabaseBillingTickResult,
   DatabaseEngine,
   DatabaseListResult,
   DatabaseSchemaResult,
@@ -23,18 +22,16 @@ import type {
   SQLExecutionResult,
   StreamRoute,
   TerminalResult,
-  TickUsageResult,
   UpdateDatabaseInput,
   UpdateStreamRouteInput,
   User,
   VPSAction,
-  VPSBillingTickResult,
   VPSInstance,
   VPSOrder,
   VPSPlan,
   VPSTemplate,
   WalletOverview,
-  WalletTransaction,
+  WhatsAppTopUpRedirect,
   WorkerNode
 } from './types';
 
@@ -43,11 +40,13 @@ export const DEFAULT_CONTROL_PLANE_URL =
 
 export class ApiError extends Error {
   status: number;
+  data?: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -113,7 +112,8 @@ async function request<T>(
   if (!response.ok || !payload.success) {
     throw new ApiError(
       response.status,
-      payload.error || `Request gagal dengan status HTTP ${response.status}`
+      payload.error || `Request gagal dengan status HTTP ${response.status}`,
+      payload.data
     );
   }
 
@@ -165,7 +165,7 @@ export const controlPlaneApi = {
 
   loginWithGoogle(
     baseUrl: string,
-    input: { code?: string; token?: string; email?: string; name?: string }
+    input: { code: string }
   ): Promise<AuthResponse> {
     return request<AuthResponse>(baseUrl, '/api/v1/auth/google', {
       method: 'POST',
@@ -621,86 +621,45 @@ export const controlPlaneApi = {
     return request<WalletOverview>(baseUrl, '/api/v1/billing/wallet', { token });
   },
 
-  topUpWallet(
+  getWhatsAppTopUpRedirect(
     baseUrl: string,
     token: string,
-    input: { amount_idr: number; payment_method: string }
-  ): Promise<{ balance_idr: number; transaction: WalletTransaction; transactions: WalletTransaction[] }> {
-    return request<{
-      balance_idr: number;
-      transaction: WalletTransaction;
-      transactions: WalletTransaction[];
-    }>(baseUrl, '/api/v1/billing/topup', {
-      method: 'POST',
-      token,
-      body: input
-    });
+    input?: { amount_idr?: number; note?: string }
+  ): Promise<WhatsAppTopUpRedirect> {
+    const params = new URLSearchParams();
+    if (input?.amount_idr && input.amount_idr > 0) {
+      params.set('amount_idr', String(Math.round(input.amount_idr)));
+    }
+    if (input?.note?.trim()) {
+      params.set('note', input.note.trim());
+    }
+    const qs = params.toString();
+    return request<WhatsAppTopUpRedirect>(
+      baseUrl,
+      `/api/v1/billing/topup/whatsapp${qs ? `?${qs}` : ''}`,
+      { token }
+    );
   },
 
   subscribePackage(
     baseUrl: string,
     token: string,
     plan: PlanType,
-    billingMode: 'payg' | 'monthly' = 'payg'
+    billingMode: 'payg' | 'monthly' = 'payg',
+    options?: { keep_project_ids?: string[]; keep_database_ids?: string[] }
   ): Promise<BillingOverview> {
+    const body: Record<string, unknown> = { plan, billing_mode: billingMode };
+    if (options?.keep_project_ids !== undefined) {
+      body.keep_project_ids = options.keep_project_ids;
+    }
+    if (options?.keep_database_ids !== undefined) {
+      body.keep_database_ids = options.keep_database_ids;
+    }
     return request<BillingOverview>(baseUrl, '/api/v1/billing/subscribe', {
       method: 'POST',
       token,
-      body: { plan, billing_mode: billingMode }
+      body
     });
-  },
-
-  tickBillingUsage(
-    baseUrl: string,
-    token: string,
-    hours = 1
-  ): Promise<TickUsageResult> {
-    return request<TickUsageResult>(baseUrl, '/api/v1/billing/tick', {
-      method: 'POST',
-      token,
-      body: { hours }
-    });
-  },
-
-  createCheckout(
-    baseUrl: string,
-    token: string,
-    plan: PlanType,
-    returnUrl: string
-  ): Promise<{ checkout_url: string }> {
-    return request<{ checkout_url: string }>(
-      baseUrl,
-      '/api/v1/billing/checkout',
-      {
-        method: 'POST',
-        token,
-        body: { plan, return_url: returnUrl }
-      }
-    );
-  },
-
-  simulateBillingWebhook(
-    baseUrl: string,
-    userId: string,
-    plan: PlanType
-  ): Promise<{ status: string; message: string }> {
-    return request<{ status: string; message: string }>(
-      baseUrl,
-      '/api/v1/billing/webhook',
-      {
-        method: 'POST',
-        body: {
-          type: 'customer.subscription.updated',
-          data: {
-            object: {
-              customer: userId,
-              id: `sub_local_${userId}`,
-              plan
-            }
-          }
-        }
-      }
-    );
   },
 
   listVPSPlans(
@@ -798,40 +757,6 @@ export const controlPlaneApi = {
       {
         method: 'DELETE',
         token
-      }
-    );
-  },
-
-  tickDatabaseUsage(
-    baseUrl: string,
-    token: string,
-    dbId: string,
-    hours = 1
-  ): Promise<DatabaseBillingTickResult> {
-    return request<DatabaseBillingTickResult>(
-      baseUrl,
-      `/api/v1/databases/${encodeURIComponent(dbId)}/tick`,
-      {
-        method: 'POST',
-        token,
-        body: { hours }
-      }
-    );
-  },
-
-  tickVPSUsage(
-    baseUrl: string,
-    token: string,
-    vpsId: string,
-    hours = 1
-  ): Promise<VPSBillingTickResult> {
-    return request<VPSBillingTickResult>(
-      baseUrl,
-      `/api/v1/vps/${encodeURIComponent(vpsId)}/tick`,
-      {
-        method: 'POST',
-        token,
-        body: { hours }
       }
     );
   },

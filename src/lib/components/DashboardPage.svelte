@@ -13,6 +13,7 @@
     isTerminalStatus,
     isVPSTransitioning,
     type Deployment,
+    type DowngradeSelectionDetails,
     type Framework,
     type HostingPackage,
     type PlanType,
@@ -187,7 +188,13 @@
 
   // Billing & package state
   let subscribingPlanId = $state<string | null>(null);
-  let isTickingUsage = $state(false);
+  let waTopUpAmount = $state<string>('50000');
+  let waTopUpNote = $state<string>('');
+  let waTopUpBusy = $state(false);
+  let downgradeModal = $state<DowngradeSelectionDetails | null>(null);
+  let selectedKeepProjects = $state<string[]>([]);
+  let selectedKeepDatabases = $state<string[]>([]);
+  let isSubmittingDowngrade = $state(false);
 
   let sidebarCollapsed = $state(false);
   let isMobileSidebarOpen = $state(false);
@@ -595,6 +602,83 @@
     );
   }
 
+  function openDowngradeModal(details: DowngradeSelectionDetails) {
+    downgradeModal = details;
+    selectedKeepProjects = details.projects
+      .slice(0, Math.max(0, details.max_websites))
+      .map((p) => p.id);
+    selectedKeepDatabases = details.databases
+      .slice(0, Math.max(0, details.max_databases))
+      .map((d) => d.id);
+  }
+
+  function toggleKeepProject(projectId: string) {
+    if (!downgradeModal) return;
+    if (selectedKeepProjects.includes(projectId)) {
+      selectedKeepProjects = selectedKeepProjects.filter((id) => id !== projectId);
+      return;
+    }
+    if (selectedKeepProjects.length >= downgradeModal.max_websites) {
+      starshipStore.notify(
+        `Paket ${downgradeModal.target_plan.toUpperCase()} maksimal mempertahankan ${downgradeModal.max_websites} website.`,
+        'info'
+      );
+      return;
+    }
+    selectedKeepProjects = [...selectedKeepProjects, projectId];
+  }
+
+  function toggleKeepDatabase(databaseId: string) {
+    if (!downgradeModal) return;
+    if (selectedKeepDatabases.includes(databaseId)) {
+      selectedKeepDatabases = selectedKeepDatabases.filter((id) => id !== databaseId);
+      return;
+    }
+    if (selectedKeepDatabases.length >= downgradeModal.max_databases) {
+      starshipStore.notify(
+        `Paket ${downgradeModal.target_plan.toUpperCase()} maksimal mempertahankan ${downgradeModal.max_databases} database bawaan.`,
+        'info'
+      );
+      return;
+    }
+    selectedKeepDatabases = [...selectedKeepDatabases, databaseId];
+  }
+
+  async function handleConfirmDowngrade() {
+    if (!downgradeModal || isSubmittingDowngrade) return;
+    isSubmittingDowngrade = true;
+    const target = downgradeModal.target_plan as PlanType;
+    const res = await starshipStore.subscribePackage(target, 'payg', {
+      keep_project_ids: selectedKeepProjects,
+      keep_database_ids: selectedKeepDatabases
+    });
+    isSubmittingDowngrade = false;
+    if (res.ok) {
+      downgradeModal = null;
+    } else if (res.downgrade) {
+      openDowngradeModal(res.downgrade);
+    }
+  }
+
+  async function handleOpenWhatsAppTopUp(customAmount?: number) {
+    if (waTopUpBusy) return;
+    const parsed =
+      typeof customAmount === 'number'
+        ? customAmount
+        : Number.parseInt(waTopUpAmount.replaceAll(/\D/g, ''), 10);
+    const amountIdr = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    const note = waTopUpNote.trim() || undefined;
+    waTopUpBusy = true;
+    const res = await starshipStore.getWhatsAppTopUpRedirect({
+      amount_idr: amountIdr,
+      note
+    });
+    waTopUpBusy = false;
+    if (res.redirect?.whatsapp_url) {
+      window.open(res.redirect.whatsapp_url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
   async function handleSubscribePackage(pkg: HostingPackage) {
     if (pkg.category === 'vps' || pkg.id.startsWith('vps')) {
       switchTab('vps');
@@ -602,15 +686,11 @@
     }
     if (subscribingPlanId) return;
     subscribingPlanId = pkg.id;
-    await starshipStore.subscribePackage(pkg.id as PlanType, 'payg');
+    const res = await starshipStore.subscribePackage(pkg.id as PlanType, 'payg');
     subscribingPlanId = null;
-  }
-
-  async function handleSimulatePaygHours(hours: number) {
-    if (isTickingUsage) return;
-    isTickingUsage = true;
-    await starshipStore.tickBillingUsage(hours);
-    isTickingUsage = false;
+    if (res.downgrade) {
+      openDowngradeModal(res.downgrade);
+    }
   }
 
   function formatRelative(iso: string): string {
@@ -1246,7 +1326,29 @@
             </div>
           {/if}
 
-          {#if hostingEligibilityError}
+          {#if starshipStore.isAccountSuspended}
+            {@const suspendInfo = starshipStore.suspensionDeadline}
+            <div role="alert" class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 text-xs text-red-950 min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-red-600 flex-shrink-0" aria-hidden="true">warning</span>
+                <div>
+                  <strong class="block font-extrabold">Akun / Layanan Di-Suspend Sementara (Grace Period 72 Jam)</strong>
+                  <span>
+                    {suspendInfo?.reason || 'Saldo wallet tidak mencukupi untuk tagihan PAYG.'}
+                    Top up saldo sebelum <strong>{suspendInfo?.remainingText || '3 hari'}</strong> agar project, database, dan VPS Anda tidak terhapus otomatis.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={waTopUpBusy}
+                onclick={() => handleOpenWhatsAppTopUp()}
+                class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                {waTopUpBusy ? 'Membuka WhatsApp...' : 'Top Up via WhatsApp Admin'}
+              </button>
+            </div>
+          {:else if hostingEligibilityError}
             <div role="status" class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-start gap-2.5 text-xs text-amber-950 min-w-0">
                 <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
@@ -1276,9 +1378,14 @@
                 <div class="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums">
                   {formatIDR(starshipStore.walletBalance)}
                 </div>
-                <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
+                <p class="text-[11px] text-slate-400 mt-1.5 flex flex-wrap items-center gap-1.5">
                   <span>Paket aktif:</span>
                   <strong class="px-2 py-0.5 rounded-full bg-[#EC4899]/20 border border-[#EC4899]/40 text-[#EC4899] uppercase text-[10px] tracking-wider">{currentPlanLabel}</strong>
+                  {#if starshipStore.isAccountSuspended}
+                    <strong class="px-2 py-0.5 rounded-full bg-red-500/20 border border-red-400/50 text-red-300 uppercase text-[10px] tracking-wider">SUSPENDED</strong>
+                  {:else if hasActivePlan && starshipStore.billing?.billing_paused}
+                    <strong class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px]">PAYG Dijeda • Rp 0/jam</strong>
+                  {/if}
                 </p>
               </div>
             </div>
@@ -1542,11 +1649,12 @@
                 {#each filteredProjects as prj (prj.id)}
                   {@const latest = starshipStore.latestDeploymentFor(prj.id)}
                   {@const meta = getFrameworkMeta(prj.framework)}
-                  {@const liveReady = isDeploymentLiveReady(latest)}
-                  {@const deployFailed = isDeploymentFailed(latest) || (latest?.status === 'READY' && !liveReady)}
-                  {@const isBuilding = latest?.status === 'BUILDING' || latest?.status === 'DEPLOYING'}
-                  {@const isQueued = latest?.status === 'QUEUED'}
-                  <article class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle hover:shadow-card transition-shadow flex flex-col justify-between gap-5">
+                  {@const isProjectSuspended = (prj.status || '').toLowerCase() === 'suspended'}
+                  {@const liveReady = !isProjectSuspended && isDeploymentLiveReady(latest)}
+                  {@const deployFailed = !isProjectSuspended && (isDeploymentFailed(latest) || (latest?.status === 'READY' && !liveReady))}
+                  {@const isBuilding = !isProjectSuspended && (latest?.status === 'BUILDING' || latest?.status === 'DEPLOYING')}
+                  {@const isQueued = !isProjectSuspended && latest?.status === 'QUEUED'}
+                  <article class="bg-white rounded-3xl border {isProjectSuspended ? 'border-red-300' : 'border-neutral-border'} p-6 shadow-subtle hover:shadow-card transition-shadow flex flex-col justify-between gap-5">
                     <div class="space-y-3">
                       <div class="flex items-start justify-between gap-2">
                         <div class="min-w-0">
@@ -1559,10 +1667,18 @@
                           </button>
                           <p class="text-xs font-mono text-neutral-secondary truncate mt-0.5">{prj.repo_url.replace('https://', '')}</p>
                         </div>
-                        {#if latest}
+                        {#if isProjectSuspended}
+                          <StatusBadge status="suspended" />
+                        {:else if latest}
                           <StatusBadge status={latest.status} />
                         {/if}
                       </div>
+
+                      {#if isProjectSuspended}
+                        <div class="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-semibold text-red-900">
+                          {prj.suspend_reason || 'Project di-suspend sementara karena saldo wallet habis.'}
+                        </div>
+                      {/if}
 
                       {#if liveReady && latest?.url}
                         <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200">
@@ -1639,9 +1755,13 @@
                       <div class="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          disabled={!canCreateResource}
-                          title={hostingEligibilityError || undefined}
+                          disabled={!canCreateResource || isProjectSuspended}
+                          title={isProjectSuspended ? 'Project di-suspend — top up saldo untuk mengaktifkan kembali' : hostingEligibilityError || undefined}
                           onclick={async () => {
+                            if (isProjectSuspended) {
+                              starshipStore.notify('Project sedang di-suspend. Top up saldo terlebih dahulu.', 'error');
+                              return;
+                            }
                             if (!starshipStore.canCreateHostingResource) {
                               starshipStore.notify(starshipStore.hostingEligibilityError, 'error');
                               return;
@@ -1840,11 +1960,35 @@
           <div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Saldo Dompet &amp; Paket</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Pantau saldo dompet, riwayat transaksi, dan pilih paket hosting Starter, Menengah, atau Cloud VPS.
+              Pantau saldo dompet, riwayat transaksi, top up via WhatsApp Admin, dan pilih paket hosting Starter, Menengah, atau Cloud VPS.
             </p>
           </div>
 
-          <!-- Balance Info & Transactions Grid (Self-service Top Up hidden temporarily, manual via Admin) -->
+          {#if starshipStore.isAccountSuspended}
+            {@const suspendInfo = starshipStore.suspensionDeadline}
+            <div role="alert" class="p-4 rounded-2xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 text-xs text-red-950 min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-red-600 flex-shrink-0" aria-hidden="true">warning</span>
+                <div>
+                  <strong class="block font-extrabold">Layanan Di-Suspend • Sisa Grace Period 72 Jam: {suspendInfo?.remainingText || 'maks. 3 hari'}</strong>
+                  <span>
+                    {suspendInfo?.reason || 'Saldo habis untuk pemotongan PAYG.'}
+                    Setelah saldo ditambahkan Admin, akun dan seluruh layanan Anda aktif kembali secara otomatis.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={waTopUpBusy}
+                onclick={() => handleOpenWhatsAppTopUp()}
+                class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                {waTopUpBusy ? 'Membuka WhatsApp...' : 'Konfirmasi Top Up Sekarang'}
+              </button>
+            </div>
+          {/if}
+
+          <!-- Balance Info & Transactions Grid -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div class="lg:col-span-5 bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-5">
               <div class="flex items-center justify-between gap-2 pb-4 border-b border-neutral-border">
@@ -1859,15 +2003,68 @@
                 </span>
               </div>
 
-              <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-2">
-                <div class="flex items-center gap-2 text-xs font-extrabold text-amber-900">
-                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">support_agent</span>
-                  <span>Top Up Saldo Manual via Admin</span>
+              <div class="rounded-2xl bg-emerald-50/75 border border-emerald-200 p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 text-xs font-extrabold text-emerald-950">
+                    <span class="material-symbols-outlined text-[18px] text-emerald-700" aria-hidden="true">chat</span>
+                    <span>Top Up Saldo via WhatsApp Admin</span>
+                  </div>
+                  {#if starshipStore.manualTopUp?.whatsapp_number}
+                    <span class="text-[11px] font-mono font-bold text-emerald-800">+{starshipStore.manualTopUp.whatsapp_number}</span>
+                  {/if}
                 </div>
-                <p class="text-xs text-amber-900/90 leading-relaxed">
-                  Top up mandiri sedang dinonaktifkan sementara selama integrasi payment gateway berlangsung.
-                  Untuk mengisi saldo dompet Anda, hubungi Admin StarShip agar saldo ditambahkan melalui Panel Admin.
+                <p class="text-xs text-emerald-950/85 leading-relaxed">
+                  Pilih nominal top up lalu klik kirim untuk membuka WhatsApp Admin dengan pesan konfirmasi akun otomatis.
                 </p>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {#each [20000, 50000, 100000, 250000] as preset}
+                    <button
+                      type="button"
+                      onclick={() => (waTopUpAmount = String(preset))}
+                      class="px-2 py-1.5 rounded-xl border text-[11px] font-bold font-mono cursor-pointer transition-colors {Number(waTopUpAmount) === preset
+                        ? 'bg-emerald-700 border-emerald-700 text-white'
+                        : 'bg-white border-emerald-200 text-emerald-900 hover:border-emerald-400'}"
+                    >
+                      {formatCompactIDR(preset)}
+                    </button>
+                  {/each}
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label for="wa-topup-amount" class="block text-[11px] font-bold text-emerald-950 mb-1">Nominal (Rp)</label>
+                    <input
+                      id="wa-topup-amount"
+                      type="number"
+                      min="1000"
+                      step="1000"
+                      bind:value={waTopUpAmount}
+                      placeholder="50000"
+                      class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 font-mono text-xs text-neutral-dark focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label for="wa-topup-note" class="block text-[11px] font-bold text-emerald-950 mb-1">Catatan (Opsional)</label>
+                    <input
+                      id="wa-topup-note"
+                      type="text"
+                      bind:value={waTopUpNote}
+                      placeholder="Misal: Transfer BCA"
+                      class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs text-neutral-dark focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={waTopUpBusy}
+                  onclick={() => handleOpenWhatsAppTopUp()}
+                  class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-55 text-white text-xs font-extrabold cursor-pointer transition-colors"
+                >
+                  <span class="material-symbols-outlined text-[17px]" aria-hidden="true">send</span>
+                  <span>{waTopUpBusy ? 'Menyiapkan Pesan WhatsApp...' : 'Kirim Pesan Top Up ke WhatsApp Admin'}</span>
+                </button>
               </div>
 
               <ul class="space-y-2 text-xs text-neutral-secondary pt-1">
@@ -1877,7 +2074,7 @@
                 </li>
                 <li class="flex items-start gap-2">
                   <span class="material-symbols-outlined text-[16px] text-emerald-600 mt-0.5" aria-hidden="true">check_circle</span>
-                  <span>Semua penambahan saldo dari Admin langsung tercatat di tabel riwayat di sebelah kanan.</span>
+                  <span>Penambahan saldo dari Admin melalui WhatsApp langsung masuk &amp; tercatat di riwayat sebelah kanan.</span>
                 </li>
               </ul>
             </div>
@@ -2045,43 +2242,27 @@
                 </div>
               {/if}
 
-              {#if (sub.hourly_rate_idr ?? 0) > 0}
-                <div class="pt-2 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
-                  <span class="text-xs text-neutral-secondary">
-                    Simulasikan tagihan PAYG lokal (<code class="font-mono">POST /api/v1/billing/tick</code>):
-                  </span>
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={isTickingUsage}
-                      onclick={() => handleSimulatePaygHours(1)}
-                      class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
-                    >
-                      +1 Jam ({formatIDR(sub.hourly_rate_idr ?? 0)})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isTickingUsage}
-                      onclick={() => handleSimulatePaygHours(24)}
-                      class="px-3 py-1.5 rounded-xl border border-neutral-border bg-neutral-subtle hover:bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
-                    >
-                      +24 Jam (1 Hari)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isTickingUsage}
-                      onclick={() => handleSimulatePaygHours(720)}
-                      class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      +720 Jam (Uji Cap 1 Bln)
-                    </button>
+              <div class="pt-2 border-t border-neutral-border flex flex-wrap items-center justify-between gap-3">
+                {#if starshipStore.billing?.billing_paused}
+                  <div class="flex items-center gap-2 text-xs text-emerald-800 font-semibold">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pause_circle</span>
+                    <span>
+                      Pemotongan paket hosting <strong>dijeda (Rp 0/jam)</strong> karena belum ada project berstatus READY atau database bawaan aktif. Cloud VPS ditagih independen bila aktif.
+                    </span>
                   </div>
-                </div>
-              {/if}
+                {:else}
+                  <div class="flex items-center gap-2 text-xs text-neutral-secondary">
+                    <span class="material-symbols-outlined text-[18px] text-brand-red" aria-hidden="true">schedule</span>
+                    <span>
+                      Pemotongan PAYG hosting berjalan otomatis setiap jam sesuai tarif aktif; terhenti otomatis saat saldo habis (grace period suspend 72 jam).
+                    </span>
+                  </div>
+                {/if}
+              </div>
             </div>
           {/if}
 
-          <!-- Quota Usage & Legacy Webhook Dev Tools -->
+          <!-- Quota Usage -->
           <div class="bg-white rounded-3xl border border-neutral-border p-6 sm:p-7 shadow-subtle space-y-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div class="space-y-2">
@@ -2151,6 +2332,132 @@
   deployment={previewTarget?.deployment}
   onClose={() => (previewTarget = null)}
 />
+
+<!-- Downgrade Resource Retention Modal -->
+{#if downgradeModal}
+  <div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Konfirmasi pemangkasan resource paket downgrade"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0A0A12]/70 backdrop-blur-xs"
+  >
+    <div class="w-full max-w-2xl rounded-3xl bg-white border border-neutral-border shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="px-6 py-4 border-b border-neutral-border flex items-start justify-between gap-4">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase tracking-wider">
+            Konfirmasi Downgrade ke {downgradeModal.target_plan.toUpperCase()}
+          </span>
+          <h2 class="text-lg font-extrabold text-neutral-dark mt-1">Pilih Website &amp; Database yang Dipertahankan</h2>
+          <p class="text-xs text-neutral-secondary mt-0.5">
+            Paket <strong class="uppercase">{downgradeModal.target_plan}</strong> membatasi maksimal
+            <strong>{downgradeModal.max_websites} website</strong> dan <strong>{downgradeModal.max_databases} database bawaan</strong>.
+            Resource yang tidak dipilih akan dihapus permanen.
+          </p>
+        </div>
+        <button
+          type="button"
+          onclick={() => (downgradeModal = null)}
+          class="w-8 h-8 rounded-xl border border-neutral-border hover:bg-neutral-subtle flex items-center justify-center text-neutral-secondary cursor-pointer shrink-0"
+          aria-label="Tutup modal downgrade"
+        >
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-6">
+        {#if downgradeModal.projects.length > downgradeModal.max_websites}
+          <section class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs font-extrabold text-neutral-dark">
+              <span>Website / Project Aktif</span>
+              <span class="font-mono text-brand-red">
+                {selectedKeepProjects.length} / {downgradeModal.max_websites} dipertahankan
+              </span>
+            </div>
+            <div class="space-y-2">
+              {#each downgradeModal.projects as prj (prj.id)}
+                {@const kept = selectedKeepProjects.includes(prj.id)}
+                <label class="flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer transition-colors {kept ? 'border-emerald-300 bg-emerald-50/50' : 'border-red-200 bg-red-50/40'}">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={kept}
+                      onchange={() => toggleKeepProject(prj.id)}
+                      class="w-4 h-4 accent-emerald-700 cursor-pointer shrink-0"
+                    />
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-neutral-dark truncate">{prj.name}</div>
+                      <div class="text-[11px] font-mono text-neutral-secondary truncate">{prj.framework} • {prj.repo_url}</div>
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 {kept ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">
+                    {kept ? 'Dipertahankan' : 'Akan Dihapus'}
+                  </span>
+                </label>
+              {/each}
+            </div>
+          </section>
+        {/if}
+
+        {#if downgradeModal.databases.length > downgradeModal.max_databases}
+          <section class="space-y-2.5">
+            <div class="flex items-center justify-between text-xs font-extrabold text-neutral-dark">
+              <span>Database Bawaan</span>
+              <span class="font-mono text-brand-red">
+                {selectedKeepDatabases.length} / {downgradeModal.max_databases} dipertahankan
+              </span>
+            </div>
+            <div class="space-y-2">
+              {#each downgradeModal.databases as db (db.id)}
+                {@const kept = selectedKeepDatabases.includes(db.id)}
+                <label class="flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer transition-colors {kept ? 'border-emerald-300 bg-emerald-50/50' : 'border-red-200 bg-red-50/40'}">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={kept}
+                      onchange={() => toggleKeepDatabase(db.id)}
+                      class="w-4 h-4 accent-emerald-700 cursor-pointer shrink-0"
+                    />
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-neutral-dark truncate">{db.name}</div>
+                      <div class="text-[11px] font-mono text-neutral-secondary truncate">{db.engine} {db.version} • {db.storage_gb} GB</div>
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 {kept ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">
+                    {kept ? 'Dipertahankan' : 'Akan Dihapus'}
+                  </span>
+                </label>
+              {/each}
+            </div>
+          </section>
+        {/if}
+      </div>
+
+      <div class="px-6 py-4 border-t border-neutral-border bg-neutral-subtle/60 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-[11px] text-neutral-secondary">
+          Penghapusan resource tidak terpilih langsung dikirim via <code class="font-mono">fn.delete</code> / <code class="font-mono">dbaas.delete</code>.
+        </p>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={isSubmittingDowngrade}
+            onclick={() => (downgradeModal = null)}
+            class="px-4 py-2 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle text-xs font-bold text-neutral-dark cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={isSubmittingDowngrade}
+            onclick={handleConfirmDowngrade}
+            class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-xs font-extrabold cursor-pointer"
+          >
+            {isSubmittingDowngrade ? 'Memproses Downgrade...' : `Konfirmasi Downgrade (${downgradeModal.target_plan.toUpperCase()})`}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <!-- Quick Search / Command Palette Modal (Ctrl+K) -->
 {#if isQuickSearchOpen}

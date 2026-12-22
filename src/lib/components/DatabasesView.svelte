@@ -25,7 +25,6 @@
   let billingMode = $state<'payg' | 'monthly'>('payg');
   let formError = $state('');
   let isCreating = $state(false);
-  let tickingDbId = $state<string | null>(null);
   let revealPasswords = $state<Record<string, boolean>>({});
   let attachTargets = $state<Record<string, string>>({});
   let redeployNoticeByDb = $state<Record<string, string>>({});
@@ -372,13 +371,6 @@
     }
 
     editingDb = null;
-  }
-
-  async function handleTickDatabase(dbId: string) {
-    if (tickingDbId) return;
-    tickingDbId = dbId;
-    await starshipStore.tickDatabaseUsage(dbId, 1);
-    tickingDbId = null;
   }
 
   async function handleAttachProject(dbId: string) {
@@ -737,16 +729,18 @@
               <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={db.status === 'suspended'}
                   onclick={() => openEditModal(db)}
-                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:border-brand-red text-xs font-bold text-neutral-dark cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:border-brand-red disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold text-neutral-dark cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   <span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
                   <span>Edit</span>
                 </button>
                 <button
                   type="button"
+                  disabled={db.status === 'suspended'}
                   onclick={() => openSQLEditor(db)}
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 {selectedDb?.id === db.id
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl disabled:opacity-45 disabled:cursor-not-allowed text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 {selectedDb?.id === db.id
                     ? 'bg-brand-red text-white'
                     : 'bg-brand-red-subtle text-brand-red hover:bg-brand-red hover:text-white'} transition-colors"
                 >
@@ -757,7 +751,12 @@
               </div>
             </div>
 
-            {#if db.status === 'provisioning'}
+            {#if db.status === 'suspended'}
+              <div role="alert" class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs text-red-900">
+                <div class="font-extrabold">Database di-suspend sementara ({starshipStore.suspensionDeadline?.remainingText || 'batas 72 jam'})</div>
+                <p class="break-words">{db.suspended_reason || 'Saldo habis — isi saldo via WhatsApp Admin dalam 3 hari agar database otomatis aktif kembali.'}</p>
+              </div>
+            {:else if db.status === 'provisioning'}
               <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-semibold text-amber-900">
                 <span class="material-symbols-outlined text-[17px] animate-spin text-amber-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
                 <span>Job <code class="font-mono">dbaas.create</code> dikirim ke Redis <code class="font-mono">dbaas:cmd</code> — menunggu worker DBaaS membuat database &amp; kredensial...</span>
@@ -862,14 +861,9 @@
                   PAYG Add-On: <strong class="text-neutral-dark">{formatIDR(db.hourly_rate_idr ?? 0)}/jam</strong> •
                   Terpakai <strong class="text-neutral-dark">{formatIDR(db.current_spend_idr ?? 0)}</strong> / {formatIDR(db.monthly_cap_idr ?? 0)} ({db.hours_billed ?? 0} jam)
                 </div>
-                <button
-                  type="button"
-                  disabled={tickingDbId === db.id}
-                  onclick={() => handleTickDatabase(db.id)}
-                  class="px-2.5 py-1 rounded-lg bg-white border border-neutral-border hover:border-brand-red text-[11px] font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
-                >
-                  {tickingDbId === db.id ? '...' : '+1 Jam Tick'}
-                </button>
+                <span class="px-2.5 py-0.5 rounded-full bg-white border border-neutral-border text-[10.5px] font-bold text-neutral-secondary">
+                  Potong saldo otomatis / jam
+                </span>
               </div>
             {/if}
 

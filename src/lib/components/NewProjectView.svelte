@@ -24,7 +24,7 @@
   let selectedRepo = $state<GitHubRepo | null>(null);
   let repoBranches = $state<GitHubBranch[]>([]);
   let reposError = $state('');
-  let linkCredential = $state('gho_mock_developer_token');
+  let linkCredential = $state('');
   let isLinkingGitHub = $state(false);
   let uploadedFile = $state<File | null>(null);
   let artifactName = $state('');
@@ -106,11 +106,9 @@
       reposError = urlRes.error ?? 'Gagal mengambil GitHub Auth URL.';
       return;
     }
-    if (!urlRes.url.includes('client_id=mock_client_id') && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
       window.location.href = urlRes.url;
-      return;
     }
-    await handleLinkGitHub();
   }
 
   function handleBundleFileChange(e: Event) {
@@ -255,7 +253,7 @@
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-neutral-dark">
-              {starshipStore.user?.github_connected ? 'Repository GitHub Akun' : 'Mock / Token GitHub Repos'}
+              {starshipStore.user?.github_connected ? 'Repository GitHub Akun' : 'Hubungkan Akun GitHub'}
             </span>
             <button
               type="button"
@@ -271,7 +269,7 @@
             <div class="p-3.5 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-[11px] text-neutral-secondary leading-snug">
-                  Hubungkan akun GitHub asli atau tempel PAT (<code class="font-mono">ghp_...</code>):
+                  Hubungkan akun GitHub lewat OAuth atau tempel Personal Access Token (<code class="font-mono">ghp_...</code>):
                 </p>
                 <button
                   type="button"
@@ -285,9 +283,9 @@
                 <label for="link-gh-input" class="sr-only">Token atau OAuth Code GitHub</label>
                 <input
                   id="link-gh-input"
-                  type="text"
+                  type="password"
                   bind:value={linkCredential}
-                  placeholder="gho_mock_... / ghp_..."
+                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
                   class="flex-1 px-3 py-1.5 rounded-lg bg-white border border-neutral-border font-mono text-xs text-neutral-dark"
                 />
                 <button
@@ -393,7 +391,7 @@
 
           <div>
             <label for="upload-artifact-name" class="block text-xs font-bold text-neutral-dark mb-1.5">
-              Nama File / Paket (Opsional untuk demo)
+              Nama File / Paket (Opsional)
             </label>
             <input
               id="upload-artifact-name"

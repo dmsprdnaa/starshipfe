@@ -14,7 +14,6 @@
   let sshKeyInput = $state(starshipStore.user?.default_ssh_key || '');
   let payAfterCreate = $state(true);
   let payingVmId = $state<string | null>(null);
-  let tickingVmId = $state<string | null>(null);
   let formError = $state('');
   let isPurchasing = $state(false);
   let showBuyForm = $state(true);
@@ -46,11 +45,6 @@
   function selectTemplate(tmpl: VPSTemplate) {
     template = tmpl.id;
     cloudInitUser = tmpl.default_user?.trim() || (tmpl.id.startsWith('ubuntu') ? 'ubuntu' : 'debian');
-  }
-
-  function fillExampleKey() {
-    sshKeyInput =
-      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleDevKeyForLocalTesting starship-dev@local';
   }
 
   async function copySSHCommand(cmd: string) {
@@ -107,13 +101,6 @@
     payingVmId = vpsId;
     await starshipStore.payVPS(vpsId, 'wallet_balance');
     payingVmId = null;
-  }
-
-  async function handleTickVPS(vpsId: string) {
-    if (tickingVmId) return;
-    tickingVmId = vpsId;
-    await starshipStore.tickVPSUsage(vpsId, 1);
-    tickingVmId = null;
   }
 
   function formatTime(iso: string): string {
@@ -194,7 +181,8 @@
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {#each starshipStore.vpsInstances as vm (vm.id)}
           {@const busy = isVPSTransitioning(vm.status)}
-          <article class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
+          {@const vmSuspended = Boolean(vm.suspended_at) && !String(vm.suspended_at).startsWith('0001-01-01')}
+          <article class="bg-white rounded-3xl border {vmSuspended ? 'border-red-300' : 'border-neutral-border'} p-6 shadow-subtle space-y-4">
             <div class="flex items-start justify-between gap-3">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -202,6 +190,9 @@
                   <span class="px-2 py-0.5 rounded-md bg-neutral-subtle border border-neutral-border text-[11px] font-mono font-bold text-neutral-dark">
                     VMID #{vm.vmid}
                   </span>
+                  {#if vmSuspended}
+                    <StatusBadge status="suspended" />
+                  {/if}
                 </div>
                 <p class="text-xs font-mono text-neutral-secondary mt-1">
                   node <strong class="text-neutral-dark">{vm.node}</strong> • {vm.template}
@@ -209,6 +200,13 @@
               </div>
               <StatusBadge status={vm.status} />
             </div>
+
+            {#if vmSuspended}
+              <div role="alert" class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs text-red-900">
+                <div class="font-extrabold">VPS di-suspend karena saldo habis ({starshipStore.suspensionDeadline?.remainingText || 'batas waktu 72 jam'})</div>
+                <p class="break-words">{vm.suspend_reason || 'Isi saldo via WhatsApp Admin sebelum 3 hari agar VM tidak dihapus otomatis.'}</p>
+              </div>
+            {/if}
 
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border">
@@ -304,26 +302,14 @@
             {/if}
 
             <div class="pt-3 border-t border-neutral-border flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-bold text-neutral-dark font-mono tabular-nums">
-                  {formatIDR(vm.price_idr)}/bln
-                </span>
-                {#if (vm.hourly_rate_idr ?? 0) > 0 && vm.status !== 'pending_payment'}
-                  <button
-                    type="button"
-                    disabled={tickingVmId === vm.id}
-                    onclick={() => handleTickVPS(vm.id)}
-                    class="px-2 py-0.5 rounded-lg border border-neutral-border bg-neutral-subtle hover:border-brand-red text-[10px] font-bold text-neutral-dark cursor-pointer disabled:opacity-50"
-                  >
-                    {tickingVmId === vm.id ? '...' : '+1 Jam Tick'}
-                  </button>
-                {/if}
-              </div>
+              <span class="text-xs font-bold text-neutral-dark font-mono tabular-nums">
+                {formatIDR(vm.hourly_rate_idr ?? vm.price_idr)}/{vm.hourly_rate_idr ? 'jam' : 'bln'}
+              </span>
 
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={busy || vm.status === 'running' || vm.status === 'pending_payment'}
+                  disabled={busy || vmSuspended || vm.status === 'running' || vm.status === 'pending_payment'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'start')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
@@ -331,7 +317,7 @@
                 </button>
                 <button
                   type="button"
-                  disabled={busy || vm.status === 'stopped' || vm.status === 'pending_payment'}
+                  disabled={busy || vmSuspended || vm.status === 'stopped' || vm.status === 'pending_payment'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'stop')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-amber-50 hover:border-amber-300 disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
@@ -339,7 +325,7 @@
                 </button>
                 <button
                   type="button"
-                  disabled={busy || vm.status !== 'running'}
+                  disabled={busy || vmSuspended || vm.status !== 'running'}
                   onclick={() => starshipStore.vpsAction(vm.id, 'reboot')}
                   class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle disabled:opacity-45 text-xs font-bold text-neutral-dark cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                 >
@@ -551,13 +537,7 @@
               <div>
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                   <label for="vps-ssh-key" class="block text-xs font-bold text-neutral-dark">SSH Public Key (Wajib Cloud-Init)</label>
-                  <button
-                    type="button"
-                    onclick={fillExampleKey}
-                    class="text-[11px] font-bold text-brand-red hover:underline cursor-pointer"
-                  >
-                    Isi contoh SSH key dev
-                  </button>
+                  <span class="text-[11px] text-neutral-secondary">Tempel dari <code class="font-mono">~/.ssh/id_ed25519.pub</code></span>
                 </div>
                 <textarea
                   id="vps-ssh-key"
