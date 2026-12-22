@@ -51,7 +51,7 @@
     const urlRes = await starshipStore.getGitHubOAuthURL('starship_gh_login');
     isSubmitting = false;
     if (urlRes.error || !urlRes.url) {
-      formError = urlRes.error ?? 'Gagal mengambil GitHub Auth URL dari Control Plane.';
+      formError = urlRes.error ?? 'Gagal memulai autentikasi GitHub. Silakan coba lagi.';
       return;
     }
     if (typeof window !== 'undefined') {
