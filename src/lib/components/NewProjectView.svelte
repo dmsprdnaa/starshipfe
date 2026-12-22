@@ -34,6 +34,8 @@
   let isDraggingArchive = $state(false);
   let archiveDragDepth = 0;
   let uploadInputEl = $state<HTMLInputElement | null>(null);
+  let lastAutoProjectName = '';
+  let envResetKey = $state(0);
 
   let projectName = $state('');
   let repoUrl = $state('');
@@ -120,8 +122,10 @@
     formError = '';
     uploadedFile = file;
     artifactName = file.name;
-    if (!projectName.trim()) {
-      projectName = slugifyName(file.name.replace(/\.(tar\.gz|zip|tgz|tar|html|htm)$/i, ''));
+    const derivedName = slugifyName(file.name.replace(/\.(tar\.gz|zip|tgz|tar|html|htm)$/i, ''));
+    if (!projectName.trim() || projectName.trim() === lastAutoProjectName) {
+      projectName = derivedName;
+      lastAutoProjectName = derivedName;
     }
   }
 
@@ -129,6 +133,13 @@
     uploadedFile = null;
     artifactName = '';
     uploadError = '';
+    projectName = '';
+    lastAutoProjectName = '';
+    branch = 'main';
+    envVars = {};
+    envHasError = false;
+    envResetKey += 1;
+    formError = '';
     if (uploadInputEl) uploadInputEl.value = '';
   }
 
@@ -630,7 +641,9 @@
       </div>
 
       <div class="pt-2 border-t border-neutral-border">
-        <EnvVarsEditor bind:envVars onValidationChange={(err) => (envHasError = err)} />
+        {#key envResetKey}
+          <EnvVarsEditor bind:envVars onValidationChange={(err) => (envHasError = err)} />
+        {/key}
       </div>
 
       <div class="pt-3 border-t border-neutral-border flex flex-wrap items-center justify-end gap-3">

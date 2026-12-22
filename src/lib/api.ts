@@ -103,6 +103,18 @@ async function request<T>(
   try {
     payload = (await response.json()) as APIResponse<T>;
   } catch {
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new ApiError(
+        response.status,
+        `Server API sedang sibuk atau dalam proses restart (HTTP ${response.status}). Tunggu beberapa detik lalu coba lagi.`
+      );
+    }
+    if (response.status === 413) {
+      throw new ApiError(
+        response.status,
+        'Ukuran file melebihi batas maksimal yang diizinkan server (maks 25 MB).'
+      );
+    }
     throw new ApiError(
       response.status,
       `Respons server bukan JSON valid (HTTP ${response.status}).`
