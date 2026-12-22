@@ -530,7 +530,7 @@ export const FRAMEWORK_META: Record<
     label: 'Next.js',
     buildCommand: 'npm run build',
     outputDir: 'out/',
-    note: "Menjalankan build Next.js; Data Plane juga mendukung export statis (output: 'export')."
+    note: "Menjalankan build Next.js; sistem juga mendukung export statis (output: 'export')."
   },
   vite: {
     label: 'Vite / React / Vue',
@@ -567,10 +567,10 @@ export function getFrameworkMeta(framework: string): {
   const raw = (framework || '').toLowerCase().trim();
   if (!raw || raw === 'auto') {
     return {
-      label: 'Auto-Detect (Data Plane)',
+      label: 'Auto-Detect',
       buildCommand: 'Deteksi otomatis (package.json / go.mod / static)',
-      outputDir: 'Otomatis oleh Data Plane',
-      note: 'Framework & package manager (npm / pnpm / yarn / go) dideteksi otomatis oleh Data Plane saat build.'
+      outputDir: 'Otomatis oleh sistem',
+      note: 'Framework & package manager (npm / pnpm / yarn / go) dideteksi otomatis saat build.'
     };
   }
   const key = raw as Framework;
@@ -581,7 +581,7 @@ export function getFrameworkMeta(framework: string): {
     label: framework || 'Auto-Detect',
     buildCommand: 'auto-detect',
     outputDir: 'dist/ / build/ / out/',
-    note: 'Dideteksi oleh Data Plane saat build dijalankan.'
+    note: 'Dideteksi otomatis saat build dijalankan.'
   };
 }
 
