@@ -69,7 +69,7 @@
     if (keys.length === 0) {
       wizardStep = 3;
       formError =
-        'SSH Public Key wajib diisi pada Cloud-Init (per spec Redis Streams, password plaintext dilarang dikirim di payload stream).';
+        'SSH Public Key wajib diisi pada Cloud-Init demi keamanan akses VPS Anda.';
       return;
     }
 
@@ -125,7 +125,7 @@
         Cloud VPS (Proxmox KVM)
       </h1>
       <p class="text-sm text-neutral-secondary mt-1">
-        Beli paket VPS, alokasikan VMID dari Control Plane, dan dispatch command lewat Redis Streams (<code class="font-mono">vps:cmd:{node || 'belajar-proxmox'}</code>).
+        Pilih paket VPS, siapkan VM, dan kelola instance Cloud VPS Anda dalam satu panel.
       </p>
     </div>
 
@@ -162,7 +162,7 @@
         <span class="px-3 py-1 rounded-full text-[11px] font-mono font-bold border {starshipStore.healthInfo.redis === 'connected'
           ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
           : 'bg-amber-50 text-amber-800 border-amber-200'}">
-          Redis Streams: {starshipStore.healthInfo.redis}
+          Layanan Worker: {starshipStore.healthInfo.redis === 'connected' ? 'Terhubung' : starshipStore.healthInfo.redis}
         </span>
       {/if}
     </div>
@@ -174,7 +174,7 @@
         </div>
         <h3 class="text-base font-extrabold text-neutral-dark">Belum ada VPS yang dibeli</h3>
         <p class="text-sm text-neutral-secondary max-w-md mx-auto">
-          Pilih salah satu paket VPS di bawah untuk membuat order dan mem-publish perintah <code class="font-mono">vps.create</code> ke Redis Streams.
+          Pilih salah satu paket VPS di bawah untuk membuat order dan menyiapkan instance Cloud VPS baru.
         </p>
       </div>
     {:else}
@@ -284,7 +284,7 @@
                   <div>
                     <div class="text-xs font-extrabold text-amber-950">Menunggu Pembayaran VM/VPS</div>
                     <p class="text-[11px] text-amber-800">
-                      Selesaikan pembayaran {formatIDR(vm.price_idr)} dari Saldo Wallet ({formatIDR(starshipStore.walletBalance)}) untuk mengirim job <code class="font-mono">vps.create</code> ke Redis Streams.
+                      Selesaikan pembayaran {formatIDR(vm.price_idr)} dari Saldo Wallet ({formatIDR(starshipStore.walletBalance)}) untuk mulai menyiapkan instance Cloud VPS Anda.
                     </p>
                   </div>
                 </div>
@@ -547,7 +547,7 @@
                   class="w-full px-4 py-2.5 rounded-xl bg-neutral-subtle border border-neutral-border font-mono text-xs text-neutral-dark focus:border-brand-red focus:bg-white focus:ring-2 focus:ring-brand-red/15"
                 ></textarea>
                 <p class="mt-1 text-[11px] text-neutral-secondary">
-                  Demi keamanan Redis Streams, password plaintext tidak pernah dikirim via stream — autentikasi VM hanya lewat SSH key.
+                  Demi keamanan, kata sandi tidak pernah dikirim secara terbuka — autentikasi VM hanya menggunakan SSH key.
                 </p>
               </div>
 
