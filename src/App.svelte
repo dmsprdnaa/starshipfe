@@ -169,7 +169,7 @@
       </div>
       <h1 class="text-base font-extrabold text-neutral-dark">Menyelesaikan Autentikasi OAuth</h1>
       <p class="text-xs text-neutral-secondary leading-relaxed">
-        Menukar authorization code dengan Control Plane &amp; menyimpan sesi ke PostgreSQL...
+        Memverifikasi autentikasi dan menyiapkan sesi akun Anda...
       </p>
     </div>
   </div>
