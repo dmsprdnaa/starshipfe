@@ -138,10 +138,10 @@
     },
     {
       id: 'system',
-      label: 'Sistem & API',
+      label: 'Panduan & Stack',
       icon: 'terminal',
       items: [
-        { id: 'docs', label: 'Referensi API', icon: 'menu_book' }
+        { id: 'docs', label: 'Referensi Stack', icon: 'menu_book' }
       ]
     }
   ]);
@@ -1732,7 +1732,7 @@
                         >
                           <span class="material-symbols-outlined text-[15px] text-slate-600 flex-shrink-0" aria-hidden="true">schedule</span>
                           <span class="text-xs font-semibold text-slate-700 truncate">
-                            Menunggu worker Data Plane...
+                            Menunggu antrean build...
                           </span>
                         </button>
                       {:else}
@@ -1800,7 +1800,7 @@
             <div>
               <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Semua Deployments</h1>
               <p class="text-sm text-neutral-secondary mt-1">
-                Riwayat build yang dikumpulkan dari <code class="font-mono">/api/v1/projects/:id/deployments</code>.
+                Pantau status dan riwayat build dari seluruh project Anda.
               </p>
             </div>
             <button
@@ -1859,7 +1859,7 @@
           <div class="bg-white rounded-3xl border border-neutral-border shadow-subtle overflow-hidden">
             {#if starshipStore.allDeployments.length === 0}
               <p class="p-10 text-center text-sm text-neutral-secondary">
-                Belum ada deployment tercatat di Control Plane.
+                Belum ada riwayat deployment yang tercatat.
               </p>
             {:else}
               <!-- Card List untuk ruang konten sempit (mobile, tablet, atau browser dengan vertical tabs) -->
@@ -1895,7 +1895,7 @@
                           {dep.branch} {dep.commit_hash ? `(${dep.commit_hash})` : ''}
                         </span>
                         <span class="truncate">
-                          {dep.node_id || (dep.status === 'QUEUED' ? 'redis:serverless:cmd' : 'fallback DATA_PLANE_URL')}
+                          {dep.node_id || (dep.status === 'QUEUED' ? 'Menunggu antrean' : 'Server default')}
                         </span>
                       </div>
                       {@render deploymentActions(dep, depLive)}
@@ -1942,7 +1942,7 @@
                           {dep.branch} {dep.commit_hash ? `(${dep.commit_hash})` : ''}
                         </td>
                         <td class="py-3.5 px-5 font-mono text-neutral-secondary whitespace-nowrap">
-                          {dep.node_id || (dep.status === 'QUEUED' ? 'redis:serverless:cmd' : 'fallback DATA_PLANE_URL')}
+                          {dep.node_id || (dep.status === 'QUEUED' ? 'Menunggu antrean' : 'Server default')}
                         </td>
                         <td class="py-3.5 px-5 text-right">
                           {@render deploymentActions(dep, depLive)}
@@ -2301,12 +2301,12 @@
           </div>
         </div>
       {:else}
-        <!-- Referensi API -->
+        <!-- Referensi Stack & Build -->
         <div class="space-y-6 panel-enter">
           <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Referensi Stack &amp; Endpoint StarShip</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Referensi Stack &amp; Build StarShip</h1>
             <p class="text-sm text-neutral-secondary mt-1">
-              Endpoint Control Plane (<code class="font-mono">{starshipStore.apiBaseUrl}</code>) yang sudah tersambung langsung dengan dashboard ini.
+              Daftar framework dan konfigurasi build yang didukung secara otomatis di platform StarShip.
             </p>
           </div>
 
@@ -2434,7 +2434,7 @@
 
       <div class="px-6 py-4 border-t border-neutral-border bg-neutral-subtle/60 flex flex-wrap items-center justify-between gap-3">
         <p class="text-[11px] text-neutral-secondary">
-          Penghapusan resource tidak terpilih langsung dikirim via <code class="font-mono">fn.delete</code> / <code class="font-mono">dbaas.delete</code>.
+          Resource yang tidak dipilih akan langsung dihapus secara permanen setelah konfirmasi.
         </p>
         <div class="flex items-center gap-2">
           <button
