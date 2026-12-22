@@ -334,7 +334,7 @@ class StarShipStore {
     } catch (err) {
       this.healthInfo = null;
       this.healthState = 'offline';
-      this.healthError = err instanceof Error ? err.message : 'Control Plane tidak merespons.';
+      this.healthError = err instanceof Error ? err.message : 'Server layanan tidak merespons.';
       return false;
     }
   }
@@ -360,7 +360,7 @@ class StarShipStore {
           if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
             this.clearAuthState();
             this.notify(
-              'Sesi lama sudah tidak ditemukan di Control Plane. Silakan masuk kembali.',
+              'Sesi login sudah tidak valid. Silakan masuk kembali.',
               'info'
             );
           }
@@ -1276,7 +1276,7 @@ class StarShipStore {
       await this.refreshWalletAndStats();
       this.notify(
         db.status === 'provisioning'
-          ? `Job dbaas.create "${db.name}" dikirim ke Redis!${input.project_id ? ' Env DB_* & DATABASE_URL siap di project.' : ''}`
+          ? `Database "${db.name}" sedang disiapkan...${input.project_id ? ' Env DB_* & DATABASE_URL siap di project.' : ''}`
           : `Database ${db.engine.toUpperCase()} "${db.name}" siap dipakai!${input.project_id ? ' Env DB_* & DATABASE_URL disuntikkan ke project.' : ''}`,
         db.status === 'provisioning' ? 'info' : 'success'
       );
@@ -1337,7 +1337,7 @@ class StarShipStore {
 
       if (updated.status.toLowerCase() === 'updating') {
         this.notify(
-          `Job dbaas.upgrade "${updated.name}" dikirim ke Redis.${needsRedeployReminder ? ' Klik Redeploy pada project terkait setelah selesai.' : ''}`,
+          `Pembaruan database "${updated.name}" sedang diproses.${needsRedeployReminder ? ' Klik Redeploy pada project terkait setelah selesai.' : ''}`,
           'info'
         );
       } else {
@@ -1638,7 +1638,7 @@ class StarShipStore {
         );
       } else {
         this.notify(
-          `Order ${result.order.id} sukses! Perintah vps.create untuk VM #${result.vps.vmid} masuk stream ${result.stream}.`,
+          `Order ${result.order.id} berhasil! VPS #${result.vps.vmid} sedang disiapkan.`,
           'success'
         );
       }
@@ -1661,7 +1661,7 @@ class StarShipStore {
       await this.refreshVPS();
       await this.refreshWalletAndStats();
       this.notify(
-        `Pembayaran VM #${result.vps.vmid} berhasil! Perintah vps.create dikirim ke Redis Stream ${result.stream}.`,
+        `Pembayaran VPS #${result.vps.vmid} berhasil! VPS Anda mulai disiapkan.`,
         'success'
       );
       return { result };
@@ -1678,7 +1678,7 @@ class StarShipStore {
       const updated = await controlPlaneApi.vpsAction(this.apiBaseUrl, this.token, vpsId, action);
       this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? updated : v));
       this.syncVPSPolling();
-      this.notify(`Perintah vps.${action} dikirim ke Redis Stream untuk VM #${updated.vmid}.`, 'info');
+      this.notify(`Permintaan ${action} untuk VPS #${updated.vmid} sedang diproses.`, 'info');
     } catch (err) {
       this.notify(err instanceof Error ? err.message : `Gagal mengirim aksi ${action}.`, 'error');
     }
@@ -1690,7 +1690,7 @@ class StarShipStore {
       const updated = await controlPlaneApi.deleteVPS(this.apiBaseUrl, this.token, vpsId);
       this.vpsInstances = this.vpsInstances.map((v) => (v.id === vpsId ? updated : v));
       this.syncVPSPolling();
-      this.notify(`Perintah vps.delete dikirim ke Redis Stream untuk VM #${updated.vmid}.`, 'info');
+      this.notify(`Permintaan penghapusan VPS #${updated.vmid} sedang diproses.`, 'info');
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghapus VPS.', 'error');
     }
@@ -1760,7 +1760,7 @@ class StarShipStore {
           void this.fetchProjectDeployments(projectId);
         }, 700);
       }
-      this.notify(`Deployment ${deployment.id} dikirim ke Control Plane.`, 'info');
+      this.notify(`Deployment ${deployment.id} masuk antrean build.`, 'info');
       return { deployment };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal memicu deployment.';
@@ -1797,7 +1797,7 @@ class StarShipStore {
         patch
       );
       this.projects = this.projects.map((p) => (p.id === projectId ? updated : p));
-      this.notify('Konfigurasi & Environment Variables tersimpan ke Control Plane.', 'success');
+      this.notify('Konfigurasi & Environment Variables berhasil disimpan.', 'success');
       return true;
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi.', 'error');
@@ -1815,7 +1815,7 @@ class StarShipStore {
       const nextMap = { ...this.deploymentsByProject };
       delete nextMap[projectId];
       this.deploymentsByProject = nextMap;
-      this.notify(`Project "${name}" dihapus dari Control Plane.`, 'info');
+      this.notify(`Project "${name}" berhasil dihapus.`, 'info');
       return true;
     } catch (err) {
       this.notify(err instanceof Error ? err.message : 'Gagal menghapus project.', 'error');
