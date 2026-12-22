@@ -110,7 +110,7 @@ class StarShipStore {
   walletTransactions = $state<WalletTransaction[]>([]);
   databases = $state<ManagedDatabase[]>([]);
   databaseQuotaUsed = $state<number>(0);
-  databaseQuotaMax = $state<number>(2);
+  databaseQuotaMax = $state<number>(0);
   databaseAddonCount = $state<number>(0);
   databasePlanQuota = $state<DatabaseQuota | null>(null);
   databaseAddonPlans = $state<DatabaseAddonPlan[]>([]);
@@ -149,6 +149,62 @@ class StarShipStore {
     return combined.sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
+  }
+
+  get hasActiveHostingPlan(): boolean {
+    const sub = this.billing?.subscription;
+    if (sub) {
+      const plan = (sub.plan || '').trim().toLowerCase();
+      return (
+        (sub.status || '').trim().toLowerCase() === 'active' &&
+        plan !== '' &&
+        plan !== 'none' &&
+        plan !== 'sub_none' &&
+        sub.id !== 'sub_none'
+      );
+    }
+    if (this.dashboardStats) {
+      if (this.dashboardStats.plan_active !== undefined) {
+        return Boolean(this.dashboardStats.plan_active);
+      }
+      const ap = (this.dashboardStats.active_plan || '').trim().toLowerCase();
+      return ap !== '' && ap !== 'none' && ap !== 'sub_none';
+    }
+    return false;
+  }
+
+  get activeHostingPlan(): string {
+    if (!this.hasActiveHostingPlan) return '';
+    return (this.billing?.subscription?.plan || this.dashboardStats?.active_plan || '').trim();
+  }
+
+  get minimumRequiredBalance(): number {
+    const hourly = this.billing?.subscription?.hourly_rate_idr ?? 0;
+    return hourly > 0 ? hourly : 1;
+  }
+
+  get hasSufficientBalance(): boolean {
+    return this.walletBalance > 0 && this.walletBalance >= this.minimumRequiredBalance;
+  }
+
+  get canCreateHostingResource(): boolean {
+    return this.hasActiveHostingPlan && this.hasSufficientBalance;
+  }
+
+  get hostingEligibilityError(): string {
+    if (!this.hasActiveHostingPlan) {
+      if (this.walletBalance <= 0) {
+        return 'Saldo akun masih Rp 0 dan belum ada paket hosting aktif. Pastikan saldo terisi lalu pilih & aktifkan paket (Starter atau Menengah) di menu Saldo & Paket.';
+      }
+      return 'Paket hosting belum aktif. Pilih dan aktifkan paket (Starter atau Menengah) di menu Saldo & Paket sebelum membuat project atau database.';
+    }
+    if (!this.hasSufficientBalance) {
+      const min = this.minimumRequiredBalance;
+      return min > 1
+        ? `Saldo tidak mencukupi (tersedia Rp ${this.walletBalance.toLocaleString('id-ID')}, minimal Rp ${min.toLocaleString('id-ID')}). Pastikan saldo terisi terlebih dahulu di menu Saldo & Paket.`
+        : 'Saldo akun masih Rp 0. Pastikan saldo terisi terlebih dahulu di menu Saldo & Paket sebelum membuat project atau database.';
+    }
+    return '';
   }
 
   private persistSession() {
@@ -248,7 +304,7 @@ class StarShipStore {
     this.walletTransactions = [];
     this.databases = [];
     this.databaseQuotaUsed = 0;
-    this.databaseQuotaMax = 2;
+    this.databaseQuotaMax = 0;
     this.databaseAddonCount = 0;
     this.databasePlanQuota = null;
     this.streamRoutes = [];
@@ -267,6 +323,7 @@ class StarShipStore {
       const auth = await controlPlaneApi.register(this.apiBaseUrl, input);
       this.token = auth.token;
       this.user = auth.user;
+      this.walletBalance = auth.user.balance_idr ?? 0;
       this.persistSession();
       this.notify(`Akun StarShip terdaftar: ${auth.user.name}`, 'success');
       await this.refreshDashboard();
@@ -285,6 +342,7 @@ class StarShipStore {
       const auth = await controlPlaneApi.login(this.apiBaseUrl, input);
       this.token = auth.token;
       this.user = auth.user;
+      this.walletBalance = auth.user.balance_idr ?? 0;
       this.persistSession();
       this.notify(`Selamat datang kembali, ${auth.user.name}!`, 'success');
       await this.refreshDashboard();

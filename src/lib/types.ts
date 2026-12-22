@@ -9,7 +9,7 @@ export type DeploymentStatus =
   | 'FAILED'
   | 'CANCELED';
 
-export type PlanType = 'hobby' | 'starter' | 'pemula' | 'menengah' | 'pro' | 'team';
+export type PlanType = '' | 'none' | 'hobby' | 'starter' | 'pemula' | 'menengah' | 'pro' | 'team';
 
 export type NodeStatus = 'ONLINE' | 'HEALTHY' | 'DEGRADED' | 'OFFLINE';
 
@@ -363,6 +363,7 @@ export interface WalletOverview {
 export interface DashboardStats {
   balance_idr: number;
   active_plan: string;
+  plan_active?: boolean;
   database_limit: number;
   projects_count: number;
   deployments_count: number;

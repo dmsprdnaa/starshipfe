@@ -36,9 +36,11 @@
   let envVars = $state<Record<string, string>>({});
   let envHasError = $state(false);
   let formError = $state('');
+  let eligibilityError = $derived(starshipStore.hostingEligibilityError);
+  let canCreateProject = $derived(starshipStore.canCreateHostingResource);
   let isQuotaLimitError = $derived(
     Boolean(formError) &&
-      /(kuota|batas|maks|limit|website|upgrade)/i.test(formError)
+      /(kuota|batas|maks|limit|website|upgrade|saldo|paket|belum aktif)/i.test(formError)
   );
   let isSubmitting = $state(false);
 
@@ -127,6 +129,11 @@
     e.preventDefault();
     if (isSubmitting) return;
     formError = '';
+
+    if (!starshipStore.canCreateHostingResource) {
+      formError = starshipStore.hostingEligibilityError;
+      return;
+    }
 
     if (envHasError) {
       formError = 'Perbaiki nama Environment Variable yang tidak valid sebelum deploy.';
@@ -340,8 +347,10 @@
                   </div>
                   <button
                     type="button"
+                    disabled={!canCreateProject}
+                    title={eligibilityError || undefined}
                     onclick={() => pickGitHubRepo(repo)}
-                    class="px-3.5 py-2 rounded-xl text-xs font-bold flex-shrink-0 cursor-pointer {selectedRepo?.id === repo.id
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold flex-shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed {selectedRepo?.id === repo.id
                       ? 'bg-brand-red text-white'
                       : 'bg-neutral-dark hover:bg-brand-red text-white'}"
                   >
@@ -429,6 +438,29 @@
           </span>
         {/if}
       </div>
+
+      {#if eligibilityError}
+        <div role="status" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2.5">
+          <div class="flex items-start gap-2.5">
+            <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+            <div class="leading-relaxed">
+              <strong class="block font-extrabold">Deploy &amp; Import Project Terkunci</strong>
+              <span>{eligibilityError}</span>
+            </div>
+          </div>
+          {#if onUpgradePlan}
+            <div class="pl-7">
+              <button
+                type="button"
+                onclick={onUpgradePlan}
+                class="px-3 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
+              >
+                Cek Saldo &amp; Aktifkan Paket →
+              </button>
+            </div>
+          {/if}
+        </div>
+      {/if}
 
       {#if formError}
         <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 space-y-2">
@@ -531,11 +563,17 @@
         </button>
         <button
           type="submit"
-          disabled={isSubmitting}
-          class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-60 text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
+          disabled={isSubmitting || !canCreateProject}
+          class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
         >
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rocket_launch</span>
-          <span>{isSubmitting ? 'Menyimpan & Deploy...' : 'Buat Project & Deploy'}</span>
+          <span>
+            {isSubmitting
+              ? 'Menyimpan & Deploy...'
+              : !canCreateProject
+                ? 'Aktifkan Paket & Saldo Dahulu'
+                : 'Buat Project & Deploy'}
+          </span>
         </button>
       </div>
     </form>

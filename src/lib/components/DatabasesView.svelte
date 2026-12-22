@@ -11,6 +11,12 @@
   } from '../types';
   import StatusBadge from './StatusBadge.svelte';
 
+  let {
+    onGoToBilling
+  }: {
+    onGoToBilling?: () => void;
+  } = $props();
+
   let name = $state('');
   let engine = $state<DatabaseEngine>('postgres');
   let projectId = $state('');
@@ -48,13 +54,19 @@
   let queryHistory = $state<string[]>([]);
   let editorTextarea = $state<HTMLTextAreaElement | null>(null);
 
+  let eligibilityError = $derived(starshipStore.hostingEligibilityError);
+  let canCreateDB = $derived(starshipStore.canCreateHostingResource);
+
   let databasePlaceholderSlots = $derived.by(() => {
-    const count = Math.max(1, Math.min(starshipStore.databaseQuotaMax || 2, 5));
+    if (!starshipStore.hasActiveHostingPlan || starshipStore.databaseQuotaMax <= 0) {
+      return [];
+    }
+    const count = Math.max(1, Math.min(starshipStore.databaseQuotaMax, 5));
     return Array.from({ length: count }, (_, idx) => idx + 1);
   });
 
   let activePlan = $derived(
-    (starshipStore.billing?.subscription?.plan || starshipStore.dashboardStats?.active_plan || 'starter').toUpperCase()
+    starshipStore.activeHostingPlan ? starshipStore.activeHostingPlan.toUpperCase() : 'BELUM AKTIF'
   );
   let isBundledFull = $derived(
     starshipStore.databaseQuotaMax > 0 && starshipStore.databaseQuotaUsed >= starshipStore.databaseQuotaMax
@@ -95,6 +107,11 @@
     e.preventDefault();
     if (isCreating) return;
     formError = '';
+
+    if (!starshipStore.canCreateHostingResource) {
+      formError = starshipStore.hostingEligibilityError;
+      return;
+    }
 
     const cleanName = name.trim();
     if (!cleanName) {
@@ -459,6 +476,27 @@
         </div>
       </div>
 
+      {#if eligibilityError}
+        <div role="status" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2.5">
+          <div class="flex items-start gap-2">
+            <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+            <div class="leading-relaxed">
+              <strong class="block font-extrabold">Pembuatan Database Terkunci</strong>
+              <span>{eligibilityError}</span>
+            </div>
+          </div>
+          {#if onGoToBilling}
+            <button
+              type="button"
+              onclick={onGoToBilling}
+              class="px-3 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
+            >
+              Cek Saldo &amp; Aktifkan Paket →
+            </button>
+          {/if}
+        </div>
+      {/if}
+
       {#if formError}
         <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 flex items-start gap-2">
           <span class="material-symbols-outlined text-[18px] flex-shrink-0" aria-hidden="true">error</span>
@@ -601,16 +639,18 @@
 
       <button
         type="submit"
-        disabled={isCreating || (isBundledFull && !selectedAddonPlanId)}
-        class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer"
+        disabled={isCreating || !canCreateDB || (isBundledFull && !selectedAddonPlanId)}
+        class="w-full py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer"
       >
         {isCreating
           ? 'Menyiapkan Database...'
-          : isBundledFull && !selectedAddonPlanId
-            ? 'Kuota Bawaan Penuh — Pilih Add-On'
-            : selectedAddonPlan
-              ? `Buat DB Add-On (${selectedAddonPlan.name})`
-              : `Buat ${engine === 'postgres' ? 'PostgreSQL' : 'MySQL'} Database`}
+          : !canCreateDB
+            ? 'Aktifkan Paket & Saldo Dahulu'
+            : isBundledFull && !selectedAddonPlanId
+              ? 'Kuota Bawaan Penuh — Pilih Add-On'
+              : selectedAddonPlan
+                ? `Buat DB Add-On (${selectedAddonPlan.name})`
+                : `Buat ${engine === 'postgres' ? 'PostgreSQL' : 'MySQL'} Database`}
       </button>
     </form>
 
@@ -637,27 +677,33 @@
             </span>
           </div>
 
-          {#each databasePlaceholderSlots as slot (slot)}
-            <div
-              aria-label={`Slot kuota database ${slot} kosong`}
-              class="rounded-3xl border border-dashed border-neutral-border bg-white/65 px-5 py-4 flex items-center justify-between gap-4 select-none"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 rounded-2xl bg-neutral-muted/70 text-neutral-secondary flex items-center justify-center shrink-0">
-                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">database</span>
-                </div>
-                <div class="min-w-0">
-                  <div class="text-sm font-bold text-neutral-dark">Slot Database #{slot}</div>
-                  <p class="text-xs text-neutral-secondary mt-0.5 truncate">
-                    Kuota tersedia · Belum ada database
-                  </p>
-                </div>
-              </div>
-              <span class="px-2.5 py-1 rounded-full border border-dashed border-neutral-border bg-neutral-subtle text-[11px] font-bold text-neutral-secondary whitespace-nowrap shrink-0">
-                Kosong
-              </span>
+          {#if databasePlaceholderSlots.length === 0}
+            <div class="rounded-3xl border border-dashed border-amber-300 bg-amber-50/70 px-5 py-4 text-xs text-amber-950">
+              Belum ada kuota database aktif. Isi saldo dan pilih paket Hosting (Starter / Menengah) di menu <strong>Saldo &amp; Paket</strong> untuk membuka kuota database.
             </div>
-          {/each}
+          {:else}
+            {#each databasePlaceholderSlots as slot (slot)}
+              <div
+                aria-label={`Slot kuota database ${slot} kosong`}
+                class="rounded-3xl border border-dashed border-neutral-border bg-white/65 px-5 py-4 flex items-center justify-between gap-4 select-none"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-2xl bg-neutral-muted/70 text-neutral-secondary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">database</span>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-neutral-dark">Slot Database #{slot}</div>
+                    <p class="text-xs text-neutral-secondary mt-0.5 truncate">
+                      Kuota tersedia · Belum ada database
+                    </p>
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full border border-dashed border-neutral-border bg-neutral-subtle text-[11px] font-bold text-neutral-secondary whitespace-nowrap shrink-0">
+                  Kosong
+                </span>
+              </div>
+            {/each}
+          {/if}
         </div>
       {:else}
         {#each starshipStore.databases as db (db.id)}

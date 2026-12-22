@@ -17,13 +17,18 @@
     project,
     initialDeploymentId = null,
     onBack,
-    onPreviewSite
+    onPreviewSite,
+    onGoToBilling
   }: {
     project: Project;
     initialDeploymentId?: string | null;
     onBack: () => void;
     onPreviewSite: (project: Project, deployment?: Deployment) => void;
+    onGoToBilling?: () => void;
   } = $props();
+
+  let eligibilityError = $derived(starshipStore.hostingEligibilityError);
+  let canDeploy = $derived(starshipStore.canCreateHostingResource);
 
   let activeTab = $state<'deployments' | 'domains' | 'terminal' | 'settings'>('deployments');
   let selectedDeploymentId = $state<string | null>(null);
@@ -104,6 +109,10 @@
 
   async function triggerRedeploy() {
     if (isTriggering) return;
+    if (!starshipStore.canCreateHostingResource) {
+      starshipStore.notify(starshipStore.hostingEligibilityError, 'error');
+      return;
+    }
     isTriggering = true;
     const res = await starshipStore.triggerDeployment(project.id, {
       branch: project.branch || 'main'
@@ -305,9 +314,10 @@
 
         <button
           type="button"
-          disabled={isTriggering}
+          disabled={isTriggering || !canDeploy}
+          title={eligibilityError || undefined}
           onclick={triggerRedeploy}
-          class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-60 text-white text-xs font-bold shadow-sm cursor-pointer"
+          class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm cursor-pointer"
         >
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">rocket_launch</span>
           <span>{isTriggering ? 'Mengirim...' : 'Redeploy'}</span>
@@ -324,6 +334,24 @@
         </button>
       </div>
     </div>
+
+    {#if eligibilityError}
+      <div role="status" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+          <span>{eligibilityError}</span>
+        </div>
+        {#if onGoToBilling}
+          <button
+            type="button"
+            onclick={onGoToBilling}
+            class="px-3 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            Cek Saldo &amp; Paket →
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     <!-- URL & Runtime Status Bar -->
     {#if activeIsLive && selectedDeployment?.url}

@@ -318,20 +318,28 @@
     })
   );
 
-  let currentPlan = $derived<PlanType>(starshipStore.billing?.subscription?.plan ?? 'starter');
+  let hasActivePlan = $derived(starshipStore.hasActiveHostingPlan);
+  let currentPlan = $derived<PlanType>((starshipStore.activeHostingPlan || '') as PlanType);
+  let currentPlanLabel = $derived(
+    hasActivePlan && currentPlan ? currentPlan.toUpperCase() : 'BELUM AKTIF'
+  );
+  let canCreateResource = $derived(starshipStore.canCreateHostingResource);
+  let hostingEligibilityError = $derived(starshipStore.hostingEligibilityError);
   let minutesLimit = $derived<number | null>(currentPlan === 'hobby' ? 100 : null);
   let minutesUsed = $derived(starshipStore.billing?.usage?.build_minutes_used ?? 0);
   let bandwidthGb = $derived(
     Number(((starshipStore.billing?.usage?.bandwidth_bytes ?? 0) / (1024 * 1024 * 1024)).toFixed(2))
   );
   let bandwidthLimitGb = $derived(
-    currentPlan === 'starter' || currentPlan === 'pemula'
-      ? 50
-      : currentPlan === 'menengah'
-        ? 200
-        : currentPlan === 'hobby'
-          ? 50
-          : 500
+    !hasActivePlan
+      ? 0
+      : currentPlan === 'starter' || currentPlan === 'pemula'
+        ? 50
+        : currentPlan === 'menengah'
+          ? 200
+          : currentPlan === 'hobby'
+            ? 50
+            : 500
   );
   let quotaPct = $derived(
     minutesLimit ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0
@@ -384,7 +392,7 @@
       id: 'action-topup',
       group: 'Aksi Cepat',
       label: 'Dompet & Paket Hosting',
-      meta: `Paket ${currentPlan.toUpperCase()} • ${formatIDR(starshipStore.walletBalance)}`,
+      meta: `${hasActivePlan ? `Paket ${currentPlanLabel}` : 'Belum Ada Paket Aktif'} • ${formatIDR(starshipStore.walletBalance)}`,
       icon: 'account_balance_wallet',
       action: () => switchTab('billing')
     },
@@ -579,6 +587,7 @@
   }
 
   function isPlanMatch(pkgId: string, active: string): boolean {
+    if (!active) return false;
     if (pkgId === active) return true;
     return (
       (pkgId === 'starter' && active === 'pemula') ||
@@ -931,7 +940,7 @@
             <div class="flex items-center gap-1.5">
               <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#9D96B8]">Plan:</span>
               <span class="px-1.5 py-0.5 rounded bg-[#7C3AED]/25 text-[#C4B5FD] text-[9.5px] font-extrabold uppercase">
-                {currentPlan}
+                {currentPlanLabel}
               </span>
             </div>
             <p class="text-xs font-extrabold text-white tabular-nums truncate mt-0.5">
@@ -1155,7 +1164,7 @@
                 {starshipStore.user?.name ?? 'User'}
               </p>
               <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1A162B] border border-[#2A2442] text-[10px] font-bold text-[#C4B5FD]">
-                <span class="uppercase">{currentPlan}</span>
+                <span class="uppercase">{currentPlanLabel}</span>
                 <span aria-hidden="true">•</span>
                 <span class="tabular-nums text-[#22D3EE]">{formatIDR(starshipStore.walletBalance)}</span>
               </div>
@@ -1237,6 +1246,25 @@
             </div>
           {/if}
 
+          {#if hostingEligibilityError}
+            <div role="status" class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 text-xs text-amber-950 min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+                <div>
+                  <strong class="block font-extrabold">Paket Hosting &amp; Saldo Belum Siap</strong>
+                  <span>{hostingEligibilityError}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick={() => switchTab('billing')}
+                class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                Buka Saldo &amp; Paket →
+              </button>
+            </div>
+          {/if}
+
           <!-- Balance & Statistics Cards -->
           <div class="grid grid-cols-1 @md:grid-cols-2 @5xl:grid-cols-4 gap-5">
             <div class="rounded-3xl bg-neutral-dark text-white p-6 shadow-card flex flex-col justify-between gap-4">
@@ -1250,7 +1278,7 @@
                 </div>
                 <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
                   <span>Paket aktif:</span>
-                  <strong class="px-2 py-0.5 rounded-full bg-[#EC4899]/20 border border-[#EC4899]/40 text-[#EC4899] uppercase text-[10px] tracking-wider">{currentPlan}</strong>
+                  <strong class="px-2 py-0.5 rounded-full bg-[#EC4899]/20 border border-[#EC4899]/40 text-[#EC4899] uppercase text-[10px] tracking-wider">{currentPlanLabel}</strong>
                 </p>
               </div>
             </div>
@@ -1339,6 +1367,7 @@
               selectedDeploymentId = null;
             }}
             onPreviewSite={(prj, dep) => (previewTarget = { project: prj, deployment: dep })}
+            onGoToBilling={() => switchTab('billing')}
           />
         {:else}
           <!-- Projects Overview -->
@@ -1352,13 +1381,34 @@
               </div>
               <button
                 type="button"
+                disabled={!canCreateResource}
+                title={hostingEligibilityError || undefined}
                 onclick={() => (isCreatingProject = true)}
-                class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
+                class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-red"
               >
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
-                <span>Project Baru</span>
+                <span>{canCreateResource ? 'Project Baru' : 'Aktifkan Paket & Saldo'}</span>
               </button>
             </div>
+
+            {#if hostingEligibilityError}
+              <div role="status" class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-start gap-2.5 text-xs text-amber-950 min-w-0">
+                  <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+                  <div>
+                    <strong class="block font-extrabold">Pembuatan Project &amp; Import GitHub Terkunci</strong>
+                    <span>{hostingEligibilityError}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => switchTab('billing')}
+                  class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Cek Saldo &amp; Aktifkan Paket →
+                </button>
+              </div>
+            {/if}
 
             <!-- Search & Framework Filter Bar -->
             <div class="flex flex-col sm:flex-row gap-3">
@@ -1454,13 +1504,23 @@
                       </p>
                     </div>
                     <div class="flex flex-wrap justify-center gap-3">
-                      <button
-                        type="button"
-                        onclick={() => (isCreatingProject = true)}
-                        class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        + Import Repository
-                      </button>
+                      {#if canCreateResource}
+                        <button
+                          type="button"
+                          onclick={() => (isCreatingProject = true)}
+                          class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          + Import Repository
+                        </button>
+                      {:else}
+                        <button
+                          type="button"
+                          onclick={() => switchTab('billing')}
+                          class="px-5 py-2.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Isi Saldo &amp; Aktifkan Paket →
+                        </button>
+                      {/if}
                     </div>
                   </div>
                 </div>
@@ -1579,11 +1639,17 @@
                       <div class="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          disabled={!canCreateResource}
+                          title={hostingEligibilityError || undefined}
                           onclick={async () => {
+                            if (!starshipStore.canCreateHostingResource) {
+                              starshipStore.notify(starshipStore.hostingEligibilityError, 'error');
+                              return;
+                            }
                             const res = await starshipStore.triggerDeployment(prj.id, { branch: prj.branch });
                             if (res.deployment) openProject(prj.id, res.deployment.id);
                           }}
-                          class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
+                          class="px-3 py-1.5 rounded-xl border border-neutral-border bg-white hover:bg-neutral-subtle disabled:opacity-50 disabled:cursor-not-allowed font-bold text-neutral-dark cursor-pointer whitespace-nowrap shrink-0"
                         >
                           Redeploy
                         </button>
@@ -1603,19 +1669,50 @@
           </div>
         {/if}
       {:else if activeTab === 'databases'}
-        <DatabasesView />
+        <DatabasesView onGoToBilling={() => switchTab('billing')} />
       {:else if activeTab === 'vps'}
         <VPSManagerView />
       {:else if activeTab === 'profile'}
         <ProfileView />
       {:else if activeTab === 'deployments'}
         <div class="space-y-6 panel-enter">
-          <div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Semua Deployments</h1>
-            <p class="text-sm text-neutral-secondary mt-1">
-              Riwayat build yang dikumpulkan dari <code class="font-mono">/api/v1/projects/:id/deployments</code>.
-            </p>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-neutral-dark tracking-tight">Semua Deployments</h1>
+              <p class="text-sm text-neutral-secondary mt-1">
+                Riwayat build yang dikumpulkan dari <code class="font-mono">/api/v1/projects/:id/deployments</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!canCreateResource}
+              title={hostingEligibilityError || undefined}
+              onclick={openNewProject}
+              class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-brand-red hover:bg-brand-red-hover disabled:opacity-55 disabled:cursor-not-allowed text-white text-sm font-bold shadow-md shadow-brand-red/20 transition-colors cursor-pointer shrink-0"
+            >
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rocket_launch</span>
+              <span>{canCreateResource ? 'Deploy Project Baru' : 'Aktifkan Paket & Saldo'}</span>
+            </button>
           </div>
+
+          {#if hostingEligibilityError}
+            <div role="status" class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 text-xs text-amber-950 min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-amber-700 flex-shrink-0" aria-hidden="true">lock</span>
+                <div>
+                  <strong class="block font-extrabold">Deploy &amp; Import Project Terkunci</strong>
+                  <span>{hostingEligibilityError}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick={() => switchTab('billing')}
+                class="px-4 py-2 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                Cek Saldo &amp; Aktifkan Paket →
+              </button>
+            </div>
+          {/if}
 
           {#snippet deploymentActions(dep: Deployment, depLive: boolean)}
             <div class="inline-flex items-center gap-1.5 shrink-0">
@@ -1758,7 +1855,7 @@
                   </div>
                 </div>
                 <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border font-mono text-[11px] font-bold uppercase text-neutral-dark">
-                  {currentPlan}
+                  {currentPlanLabel}
                 </span>
               </div>
 
@@ -1905,7 +2002,7 @@
           </section>
 
           <!-- Pay-As-You-Go Hourly Meter & Cap Progress -->
-          {#if starshipStore.billing?.subscription}
+          {#if hasActivePlan && starshipStore.billing?.subscription}
             {@const sub = starshipStore.billing.subscription}
             {@const cap = sub.monthly_cap_idr ?? 0}
             {@const spend = sub.current_spend_idr ?? 0}
