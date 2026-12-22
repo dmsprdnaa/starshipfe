@@ -386,7 +386,7 @@
                     </div>
                     <p class="text-xs text-neutral-secondary truncate mt-0.5">{repo.description || repo.full_name}</p>
                     <p class="text-[11px] font-mono text-neutral-secondary mt-1">
-                      branch {repo.default_branch} • auto-detect Data Plane
+                      branch {repo.default_branch} • auto-detect
                     </p>
                   </div>
                   <button
@@ -635,8 +635,8 @@
       <div class="rounded-2xl bg-neutral-subtle border border-neutral-border px-4 py-3 flex items-start gap-2.5">
         <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0 mt-0.5" aria-hidden="true">auto_awesome</span>
         <div class="text-xs text-neutral-secondary leading-relaxed">
-          <strong class="text-neutral-dark block">Framework &amp; Build Output: Auto-Detect (Data Plane)</strong>
-          Tidak perlu memilih framework manual. Baik import GitHub, URL Git, maupun upload archive (<code class="font-mono">.zip / .tar.gz / .html</code>) melewati pipeline auto-detect &amp; container Data Plane yang sama dengan memeriksa <code class="font-mono">package.json</code>, <code class="font-mono">go.mod</code>, lockfile, atau aset statis.
+          <strong class="text-neutral-dark block">Framework &amp; Build Output: Auto-Detect</strong>
+          Tidak perlu memilih framework manual. Baik import GitHub, URL Git, maupun upload archive (<code class="font-mono">.zip / .tar.gz / .html</code>) melewati pipeline build otomatis yang sama dengan memeriksa <code class="font-mono">package.json</code>, <code class="font-mono">go.mod</code>, lockfile, atau aset statis.
         </div>
       </div>
 
