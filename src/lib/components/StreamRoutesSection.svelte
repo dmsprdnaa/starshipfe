@@ -154,11 +154,10 @@
   <div class="flex flex-wrap items-center justify-between gap-4">
     <div>
       <h2 class="text-lg sm:text-xl font-extrabold text-neutral-dark tracking-tight">
-        Routing Redis Streams
+        Pengaturan Rute Worker
       </h2>
       <p class="text-xs sm:text-sm text-neutral-secondary mt-0.5">
-        Kelola pemetaan stream worker per produk dan <code class="font-mono">node_key</code> lewat
-        <code class="font-mono">/api/v1/stream-routes</code>.
+        Kelola pemetaan jalur worker per produk dan <code class="font-mono">node_key</code> secara terpusat.
       </p>
     </div>
 
@@ -197,7 +196,7 @@
             {editingId ? 'Edit Stream Route' : 'Tambah / Upsert Stream Route'}
           </h3>
           <p class="text-xs text-neutral-secondary mt-0.5">
-            Pastikan nama stream selalu diawali <code class="font-mono">{product}:</code> sesuai validasi backend.
+            Pastikan nama rute selalu diawali <code class="font-mono">{product}:</code> sesuai format sistem.
           </p>
         </div>
         <button
