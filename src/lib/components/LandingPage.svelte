@@ -904,7 +904,7 @@
         <div class="relative z-10 flex flex-col items-center pt-2" use:revealOnScroll={{ threshold: 0.06 }}>
             <!-- 1. Root Node Pill -->
             <div class="reveal-item eco-node-pill relative z-10 inline-flex flex-wrap items-center justify-center gap-2.5 px-4 py-2 rounded-2xl bg-white border border-[#DDD6FE] shadow-sm text-xs" style="--stagger: 0;">
-              <span class="text-neutral-secondary font-medium">Control Plane:</span>
+              <span class="text-neutral-secondary font-medium">Platform:</span>
               <span class="inline-flex items-center gap-1.5 font-extrabold text-[#0A0A12]">
                 <span class="w-5 h-5 rounded-md bg-[#7C3AED]/12 text-[#7C3AED] flex items-center justify-center">
                   <span class="material-symbols-outlined text-[14px]" aria-hidden="true">bolt</span>
