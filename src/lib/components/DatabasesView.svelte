@@ -759,16 +759,16 @@
             {:else if db.status === 'provisioning'}
               <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs font-semibold text-amber-900">
                 <span class="material-symbols-outlined text-[17px] animate-spin text-amber-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
-                <span>Job <code class="font-mono">dbaas.create</code> dikirim ke Redis <code class="font-mono">dbaas:cmd</code> — menunggu worker DBaaS membuat database &amp; kredensial...</span>
+                <span>Permintaan pembuatan database sedang diproses — menyiapkan instance &amp; kredensial...</span>
               </div>
             {:else if db.status === 'updating'}
               <div class="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex items-center gap-2.5 text-xs font-semibold text-blue-900">
                 <span class="material-symbols-outlined text-[17px] animate-spin text-blue-700 flex-shrink-0" aria-hidden="true">progress_activity</span>
-                <span>Job <code class="font-mono">dbaas.upgrade</code> dikirim ke Redis <code class="font-mono">dbaas:cmd</code> — menunggu worker DBaaS memperbarui spesifikasi &amp; kuota database...</span>
+                <span>Permintaan pembaruan database sedang diproses — menyesuaikan spesifikasi &amp; kuota...</span>
               </div>
             {:else if db.status === 'error'}
               <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-1 text-xs">
-                <div class="font-extrabold text-red-900">Gagal memprovisi / memperbarui database di Data Plane</div>
+                <div class="font-extrabold text-red-900">Gagal menyiapkan / memperbarui database</div>
                 <p class="font-mono text-red-800 break-words">{db.last_error || 'Operasi database gagal.'}</p>
               </div>
             {/if}
@@ -1201,7 +1201,7 @@
             Edit Database <span class="font-mono text-brand-red">{editingDb.name}</span>
           </h2>
           <p class="text-xs text-neutral-secondary mt-0.5">
-            {editingDb.engine.toUpperCase()} {editingDb.version} • hanya field yang berubah yang dikirim ke Control Plane.
+            {editingDb.engine.toUpperCase()} {editingDb.version} • hanya perubahan yang Anda ubah yang akan disimpan.
           </p>
         </div>
         <button
@@ -1247,7 +1247,7 @@
         </div>
 
         <div>
-          <label for="edit-db-project" class="block text-xs font-bold text-neutral-dark mb-1.5">Koneksi Project (<code class="font-mono">project_id</code>)</label>
+          <label for="edit-db-project" class="block text-xs font-bold text-neutral-dark mb-1.5">Koneksi Project</label>
           <select
             id="edit-db-project"
             bind:value={editProjectId}
@@ -1288,8 +1288,8 @@
             class="w-4 h-4 mt-0.5 rounded accent-brand-red"
           />
           <span>
-            <strong class="block text-neutral-dark">Sinkronkan Kuota dengan Paket Aktif (<code class="font-mono">sync_plan_quota</code>)</strong>
-            <span class="text-[11px] text-neutral-secondary">Kirim job <code class="font-mono">dbaas.upgrade</code> untuk menyesuaikan limit CPU, RAM, &amp; koneksi database ini ke paket akun terbaru.</span>
+            <strong class="block text-neutral-dark">Sinkronkan Kuota dengan Paket Aktif</strong>
+            <span class="text-[11px] text-neutral-secondary">Sesuaikan batas CPU, RAM, &amp; koneksi database ini dengan paket akun terbaru.</span>
           </span>
         </label>
 
