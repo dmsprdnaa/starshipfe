@@ -16,7 +16,9 @@ import type {
   ManagedDatabase,
   PlanType,
   Project,
+  ProjectAddonPlan,
   ProjectDomain,
+  ProjectQuotaLimitDetails,
   PurchaseVPSResult,
   SQLExecutionResult,
   StreamRoute,
@@ -119,6 +121,7 @@ class StarShipStore {
   databaseAddonCount = $state<number>(0);
   databasePlanQuota = $state<DatabaseQuota | null>(null);
   databaseAddonPlans = $state<DatabaseAddonPlan[]>([]);
+  projectAddonPlans = $state<ProjectAddonPlan[]>([]);
   githubRepos = $state<GitHubRepo[]>([]);
   vpsPlans = $state<VPSPlan[]>(DEFAULT_VPS_PLANS);
   vpsTemplates = $state<VPSTemplate[]>(DEFAULT_VPS_TEMPLATES);
@@ -181,6 +184,37 @@ class StarShipStore {
   get activeHostingPlan(): string {
     if (!this.hasActiveHostingPlan) return '';
     return (this.billing?.subscription?.plan || this.dashboardStats?.active_plan || '').trim();
+  }
+
+  get activeHostingPackage(): HostingPackage | undefined {
+    const active = this.activeHostingPlan.toLowerCase();
+    if (!active) return undefined;
+    return this.hostingPackages.find(
+      (pkg) =>
+        pkg.id === active ||
+        (pkg.id === 'starter' && active === 'pemula') ||
+        (pkg.id === 'pemula' && active === 'starter')
+    );
+  }
+
+  get bundledProjects(): Project[] {
+    return this.projects.filter((p) => !p.is_addon);
+  }
+
+  get addonProjects(): Project[] {
+    return this.projects.filter((p) => Boolean(p.is_addon));
+  }
+
+  get hostingProjectMax(): number {
+    return this.activeHostingPackage?.max_websites ?? 0;
+  }
+
+  get isProjectBundledQuotaFull(): boolean {
+    return (
+      this.hasActiveHostingPlan &&
+      this.hostingProjectMax > 0 &&
+      this.bundledProjects.length >= this.hostingProjectMax
+    );
   }
 
   get minimumRequiredBalance(): number {
@@ -628,8 +662,16 @@ class StarShipStore {
 
   async refreshPackages(): Promise<void> {
     try {
-      const pkgs = await controlPlaneApi.listPackages(this.apiBaseUrl);
-      if (pkgs?.length) this.hostingPackages = pkgs;
+      const [pkgs, prjPlans] = await Promise.allSettled([
+        controlPlaneApi.listPackages(this.apiBaseUrl),
+        controlPlaneApi.listProjectPlans(this.apiBaseUrl)
+      ]);
+      if (pkgs.status === 'fulfilled' && pkgs.value?.length) {
+        this.hostingPackages = pkgs.value;
+      }
+      if (prjPlans.status === 'fulfilled' && prjPlans.value?.plans?.length) {
+        this.projectAddonPlans = prjPlans.value.plans;
+      }
     } catch {
       // Fallback to static package catalog when offline
     }
@@ -646,6 +688,7 @@ class StarShipStore {
         ordersRes,
         plansRes,
         packagesRes,
+        projectPlansRes,
         statsRes,
         walletRes,
         dbRes
@@ -656,6 +699,7 @@ class StarShipStore {
         controlPlaneApi.listVPSOrders(this.apiBaseUrl, this.token),
         controlPlaneApi.listVPSPlans(this.apiBaseUrl),
         controlPlaneApi.listPackages(this.apiBaseUrl),
+        controlPlaneApi.listProjectPlans(this.apiBaseUrl),
         controlPlaneApi.getDashboardStats(this.apiBaseUrl, this.token),
         controlPlaneApi.getWallet(this.apiBaseUrl, this.token),
         controlPlaneApi.listDatabases(this.apiBaseUrl, this.token)
@@ -691,6 +735,9 @@ class StarShipStore {
       }
       if (packagesRes.status === 'fulfilled' && packagesRes.value?.length) {
         this.hostingPackages = packagesRes.value;
+      }
+      if (projectPlansRes.status === 'fulfilled' && projectPlansRes.value?.plans?.length) {
+        this.projectAddonPlans = projectPlansRes.value.plans;
       }
       if (statsRes.status === 'fulfilled') {
         this.dashboardStats = statsRes.value;
@@ -946,6 +993,17 @@ class StarShipStore {
       }
     }
     this.pollTimers.clear();
+  }
+
+  async refreshProjectPlans(): Promise<void> {
+    try {
+      const data = await controlPlaneApi.listProjectPlans(this.apiBaseUrl);
+      if (data.plans?.length) {
+        this.projectAddonPlans = data.plans;
+      }
+    } catch {
+      // Keep cached catalog if offline
+    }
   }
 
   async refreshDatabasePlans(): Promise<void> {
@@ -1396,7 +1454,14 @@ class StarShipStore {
     env_vars: Record<string, string>;
     file?: File | null;
     artifact_name?: string;
-  }): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
+    addon_plan_id?: string;
+    billing_mode?: 'payg' | 'monthly' | string;
+  }): Promise<{
+    project?: Project;
+    deployment?: Deployment;
+    error?: string;
+    quotaLimit?: ProjectQuotaLimitDetails;
+  }> {
     if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
     const fileError = validateProjectArchiveFile(input.file);
     if (fileError || !input.file) {
@@ -1410,6 +1475,12 @@ class StarShipStore {
       if (input.artifact_name?.trim()) {
         fd.append('artifact_name', input.artifact_name.trim());
       }
+      if (input.addon_plan_id?.trim()) {
+        fd.append('addon_plan_id', input.addon_plan_id.trim());
+      }
+      if (input.billing_mode?.trim()) {
+        fd.append('billing_mode', input.billing_mode.trim());
+      }
       fd.append('env_vars', JSON.stringify(input.env_vars));
       fd.append('auto_deploy', 'true');
       fd.append('file', input.file);
@@ -1417,6 +1488,9 @@ class StarShipStore {
       const uploadResp = await controlPlaneApi.uploadProject(this.apiBaseUrl, this.token, fd);
       const { deployment: inlineDeployment, deploy_error: inlineDeployError, ...project } = uploadResp;
       this.projects = [project, ...this.projects.filter((p) => p.id !== project.id)];
+      if (project.is_addon) {
+        void this.refreshWalletAndStats();
+      }
 
       if (inlineDeployError && !inlineDeployment) {
         this.notify(`Project terupload, tetapi deploy gagal: ${inlineDeployError}`, 'error');
@@ -1449,6 +1523,19 @@ class StarShipStore {
         return { project, error: msg };
       }
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.data &&
+        typeof err.data === 'object' &&
+        (err.data as Partial<ProjectQuotaLimitDetails>).quota_exceeded
+      ) {
+        const quotaLimit = err.data as ProjectQuotaLimitDetails;
+        if (quotaLimit.addon_plans?.length) {
+          this.projectAddonPlans = quotaLimit.addon_plans;
+        }
+        return { error: err.message, quotaLimit };
+      }
       return { error: err instanceof Error ? err.message : 'Gagal mengunggah project.' };
     }
   }
@@ -1745,7 +1832,14 @@ class StarShipStore {
     branch: string;
     framework: string;
     env_vars: Record<string, string>;
-  }): Promise<{ project?: Project; deployment?: Deployment; error?: string }> {
+    addon_plan_id?: string;
+    billing_mode?: 'payg' | 'monthly' | string;
+  }): Promise<{
+    project?: Project;
+    deployment?: Deployment;
+    error?: string;
+    quotaLimit?: ProjectQuotaLimitDetails;
+  }> {
     if (!this.token) return { error: 'Sesi login tidak ditemukan.' };
     try {
       const project = await controlPlaneApi.createProject(this.apiBaseUrl, this.token, {
@@ -1753,9 +1847,14 @@ class StarShipStore {
         repo_url: input.repo_url.trim(),
         branch: input.branch.trim() || 'main',
         framework: input.framework,
-        env_vars: input.env_vars
+        env_vars: input.env_vars,
+        ...(input.addon_plan_id?.trim() ? { addon_plan_id: input.addon_plan_id.trim() } : {}),
+        ...(input.billing_mode?.trim() ? { billing_mode: input.billing_mode.trim() } : {})
       });
       this.projects = [project, ...this.projects];
+      if (project.is_addon) {
+        void this.refreshWalletAndStats();
+      }
 
       try {
         const deployment = await controlPlaneApi.triggerDeployment(
@@ -1777,6 +1876,19 @@ class StarShipStore {
         return { project, error: msg };
       }
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.data &&
+        typeof err.data === 'object' &&
+        (err.data as Partial<ProjectQuotaLimitDetails>).quota_exceeded
+      ) {
+        const quotaLimit = err.data as ProjectQuotaLimitDetails;
+        if (quotaLimit.addon_plans?.length) {
+          this.projectAddonPlans = quotaLimit.addon_plans;
+        }
+        return { error: err.message, quotaLimit };
+      }
       return { error: err instanceof Error ? err.message : 'Gagal membuat project.' };
     }
   }
@@ -1858,6 +1970,7 @@ class StarShipStore {
       const nextMap = { ...this.deploymentsByProject };
       delete nextMap[projectId];
       this.deploymentsByProject = nextMap;
+      void this.refreshWalletAndStats();
       this.notify(`Project "${name}" berhasil dihapus.`, 'info');
       return true;
     } catch (err) {

@@ -249,10 +249,22 @@
       enableAnimations();
     }
 
+    const billingTicker = window.setInterval(() => {
+      if (!starshipStore.token) return;
+      if (activeTab === 'billing' || activeTab === 'overview') {
+        void starshipStore.refreshWalletAndStats();
+      } else if (activeTab === 'databases') {
+        void starshipStore.refreshDatabases();
+      } else if (activeTab === 'vps') {
+        void starshipStore.refreshVPS();
+      }
+    }, 30_000);
+
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
+      window.clearInterval(billingTicker);
     };
   });
 
@@ -525,6 +537,7 @@
       }
     }
     if (tab === 'overview') void starshipStore.refreshWalletAndStats();
+    if (tab === 'projects') void Promise.allSettled([starshipStore.refreshWalletAndStats(), starshipStore.refreshProjectPlans()]);
     if (tab === 'databases') void starshipStore.refreshDatabases();
     if (tab === 'billing') void Promise.allSettled([starshipStore.refreshWalletAndStats(), starshipStore.refreshPackages()]);
     if (tab === 'vps') void starshipStore.refreshVPS();
@@ -1498,6 +1511,52 @@
               </button>
             </div>
 
+            {#if starshipStore.hasActiveHostingPlan && starshipStore.hostingProjectMax > 0}
+              {@const bundledUsed = starshipStore.bundledProjects.length}
+              {@const bundledMax = starshipStore.hostingProjectMax}
+              {@const addonTotal = starshipStore.addonProjects.length}
+              {@const isFull = bundledUsed >= bundledMax}
+              {@const hasUpgrade = starshipStore.hostingPackages.some((pkg) => pkg.category === 'hosting' && (pkg.max_websites ?? 0) > bundledMax)}
+              {@const projectAddon = starshipStore.projectAddonPlans[0]}
+              <div class="px-4 py-3 rounded-2xl border {isFull ? 'bg-amber-50/70 border-amber-200' : 'bg-white border-neutral-border'} flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="flex flex-wrap items-center gap-2 text-neutral-dark">
+                  <span class="font-bold">
+                    Kuota Website Paket {starshipStore.activeHostingPackage?.name || currentPlan.toUpperCase()}:
+                    <span class="font-mono">{bundledUsed}/{bundledMax}</span>
+                  </span>
+                  {#if addonTotal > 0}
+                    <span class="px-2 py-0.5 rounded-full bg-brand-red-subtle border border-red-200 text-brand-red font-mono text-[11px] font-bold">
+                      +{addonTotal} Project Add-On
+                    </span>
+                  {/if}
+                  {#if isFull && hasUpgrade}
+                    <span class="text-amber-900">• Penuh! Upgrade ke <strong>Menengah</strong> untuk menambah website.</span>
+                  {:else if isFull}
+                    <span class="text-amber-900">
+                      • Kuota bawaan penuh — tambah app berikutnya lewat <strong>Project Add-On ({formatIDR(projectAddon?.hourly_rate_idr ?? 5)}/jam)</strong>.
+                    </span>
+                  {/if}
+                </div>
+                {#if isFull && hasUpgrade}
+                  <button
+                    type="button"
+                    onclick={() => switchTab('billing')}
+                    class="px-3 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    Upgrade ke Menengah →
+                  </button>
+                {:else if isFull}
+                  <button
+                    type="button"
+                    onclick={() => (isCreatingProject = true)}
+                    class="px-3 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    + Deploy Add-On ({formatIDR(projectAddon?.hourly_rate_idr ?? 5)}/jam)
+                  </button>
+                {/if}
+              </div>
+            {/if}
+
             {#if hostingEligibilityError}
               <div role="status" class="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-start gap-2.5 text-xs text-amber-950 min-w-0">
@@ -1667,12 +1726,32 @@
                           </button>
                           <p class="text-xs font-mono text-neutral-secondary truncate mt-0.5">{prj.repo_url.replace('https://', '')}</p>
                         </div>
-                        {#if isProjectSuspended}
-                          <StatusBadge status="suspended" />
-                        {:else if latest}
-                          <StatusBadge status={latest.status} />
-                        {/if}
+                        <div class="flex items-center gap-1.5 flex-shrink-0">
+                          {#if prj.is_addon}
+                            <span class="px-2 py-0.5 rounded-full bg-brand-red-subtle border border-red-200 text-[10px] font-mono font-bold text-brand-red">
+                              ADD-ON
+                            </span>
+                          {/if}
+                          {#if isProjectSuspended}
+                            <StatusBadge status="suspended" />
+                          {:else if latest}
+                            <StatusBadge status={latest.status} />
+                          {/if}
+                        </div>
                       </div>
+
+                      {#if prj.is_addon && (prj.hourly_rate_idr ?? 0) > 0}
+                        <div class="px-3 py-1.5 rounded-xl bg-neutral-subtle border border-neutral-border text-[11px] font-mono text-neutral-secondary flex flex-wrap items-center justify-between gap-1.5">
+                          <span>
+                            Add-On <strong class="text-neutral-dark">{formatIDR(prj.hourly_rate_idr ?? 5)}/jam</strong> • {prj.hours_billed ?? 0} jam
+                          </span>
+                          {#if (prj.cycle_interval_minutes ?? 0) > 0}
+                            <span class="text-neutral-dark font-semibold">
+                              siklus {prj.running_minutes ?? 0}/{prj.cycle_interval_minutes ?? 60}m
+                            </span>
+                          {/if}
+                        </div>
+                      {/if}
 
                       {#if isProjectSuspended}
                         <div class="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-semibold text-red-900">
@@ -2204,6 +2283,11 @@
             {@const cap = sub.monthly_cap_idr ?? 0}
             {@const spend = sub.current_spend_idr ?? 0}
             {@const spendPct = cap > 0 ? Math.min(100, Math.round((spend / cap) * 100)) : 0}
+            {@const isCapReached = cap > 0 && spend >= cap}
+            {@const cycleMins = starshipStore.billing?.cycle_interval_minutes ?? 60}
+            {@const runningMins = isCapReached ? 0 : (starshipStore.billing?.running_minutes ?? sub.running_minutes ?? Math.floor((sub.active_seconds ?? 0) / 60))}
+            {@const nextBillMins = isCapReached ? 0 : (starshipStore.billing?.next_bill_in_minutes ?? Math.max(0, cycleMins - runningMins))}
+            {@const cyclePct = cycleMins > 0 ? Math.min(100, Math.round((runningMins / cycleMins) * 100)) : 0}
             <div class="bg-white rounded-3xl border border-neutral-border p-6 shadow-subtle space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -2211,16 +2295,16 @@
                     Meter Pemakaian Pay-As-You-Go ({currentPlan.toUpperCase()})
                   </h2>
                   <p class="text-xs text-neutral-secondary mt-0.5">
-                    Saldo terpotong per jam sesuai pemakaian (<code class="font-mono">{formatIDR(sub.hourly_rate_idr ?? 0)}/jam</code>) dan otomatis berhenti menagih saat menyentuh batas maksimal bulanan.
+                    Saldo terpotong setiap genap 60 menit pemakaian aktif (<code class="font-mono">{formatIDR(sub.hourly_rate_idr ?? 0)}/jam</code>) dan otomatis berhenti menagih saat menyentuh batas maksimal bulanan.
                   </p>
                 </div>
-                {#if cap > 0 && spend >= cap}
+                {#if isCapReached}
                   <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold font-mono">
                     CAP TERCAPAI (Sisa Bulan Gratis Rp 0)
                   </span>
                 {:else}
                   <span class="px-3 py-1 rounded-full bg-neutral-subtle border border-neutral-border text-neutral-dark text-xs font-bold font-mono">
-                    {sub.hours_billed ?? 0} jam ditagih bulan ini
+                    {sub.hours_billed ?? 0} jam ditagih • {runningMins}/{cycleMins}m berjalan
                   </span>
                 {/if}
               </div>
@@ -2235,8 +2319,27 @@
                   </div>
                   <div class="h-2.5 rounded-full bg-neutral-muted overflow-hidden">
                     <div
-                      class="h-full rounded-full {spend >= cap ? 'bg-emerald-500' : 'bg-brand-red'}"
+                      class="h-full rounded-full {isCapReached ? 'bg-emerald-500' : 'bg-brand-red'}"
                       style={`width: ${spendPct}%`}
+                    ></div>
+                  </div>
+                </div>
+              {/if}
+
+              {#if !isCapReached && (sub.billing_mode ?? 'payg') === 'payg'}
+                <div class="space-y-1.5">
+                  <div class="flex flex-wrap justify-between gap-2 text-xs font-bold">
+                    <span class="text-neutral-secondary">
+                      Menit Berjalan Siklus Saat Ini {starshipStore.billing?.billing_paused ? '(Dijeda & Disimpan)' : ''}
+                    </span>
+                    <span class="font-mono text-neutral-dark tabular-nums">
+                      {runningMins} / {cycleMins} menit • tagihan berikutnya ~{nextBillMins} menit lagi
+                    </span>
+                  </div>
+                  <div class="h-2.5 rounded-full bg-neutral-muted overflow-hidden">
+                    <div
+                      class="h-full rounded-full {starshipStore.billing?.billing_paused ? 'bg-amber-400' : 'bg-emerald-500'}"
+                      style={`width: ${cyclePct}%`}
                     ></div>
                   </div>
                 </div>
@@ -2247,14 +2350,14 @@
                   <div class="flex items-center gap-2 text-xs text-emerald-800 font-semibold">
                     <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pause_circle</span>
                     <span>
-                      Pemotongan paket hosting <strong>dijeda (Rp 0/jam)</strong> karena belum ada project berstatus READY atau database bawaan aktif. Cloud VPS ditagih independen bila aktif.
+                      Pemotongan paket hosting <strong>dijeda di menit ke-{runningMins}/{cycleMins} (Rp 0/jam selama idle)</strong> dan otomatis lanjut dari menit ke-{runningMins} saat ada project READY atau database bawaan aktif. Cloud VPS &amp; Add-On ditagih independen bila aktif.
                     </span>
                   </div>
                 {:else}
                   <div class="flex items-center gap-2 text-xs text-neutral-secondary">
                     <span class="material-symbols-outlined text-[18px] text-brand-red" aria-hidden="true">schedule</span>
                     <span>
-                      Pemotongan PAYG hosting berjalan otomatis setiap jam sesuai tarif aktif; terhenti otomatis saat saldo habis (grace period suspend 72 jam).
+                      Stopwatch menit berjalan otomatis tiap menit selama project/DB bawaan aktif ({runningMins}/{cycleMins} menit); terhenti otomatis saat saldo habis (grace period suspend 72 jam).
                     </span>
                   </div>
                 {/if}

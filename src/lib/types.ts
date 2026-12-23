@@ -89,6 +89,9 @@ export interface VPSInstance {
   monthly_cap_idr?: number;
   current_spend_idr?: number;
   hours_billed?: number;
+  running_minutes?: number;
+  cycle_interval_minutes?: number;
+  next_bill_in_minutes?: number;
   last_billed_at?: string;
   billing_period_end?: string;
   suspended_at?: string;
@@ -166,11 +169,53 @@ export interface Project {
   source_type?: string;
   artifact_name?: string;
   env_vars: Record<string, string>;
+  is_addon?: boolean;
+  addon_plan_id?: string;
+  billing_mode?: string;
+  hourly_rate_idr?: number;
+  monthly_cap_idr?: number;
+  current_spend_idr?: number;
+  hours_billed?: number;
+  running_minutes?: number;
+  cycle_interval_minutes?: number;
+  next_bill_in_minutes?: number;
+  last_billed_at?: string;
+  billing_period_end?: string;
   status?: string;
   suspended_at?: string;
   suspend_reason?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface ProjectAddonPlan {
+  id: string;
+  name: string;
+  description: string;
+  billing_note?: string;
+  price_idr: number;
+  hourly_rate_idr: number;
+  monthly_cap_idr: number;
+  cores: number;
+  cpu_milli: number;
+  memory_mb: number;
+  storage_gb: number;
+  disk_mb: number;
+  popular?: boolean;
+}
+
+export interface ProjectQuotaLimitDetails {
+  quota_exceeded: boolean;
+  current_plan: string;
+  current_plan_name: string;
+  current_websites: number;
+  max_websites: number;
+  addon_count: number;
+  upgrade_required: boolean;
+  suggested_upgrade_plan?: string;
+  suggested_upgrade_name?: string;
+  addon_allowed: boolean;
+  addon_plans?: ProjectAddonPlan[];
 }
 
 export interface ProjectDomain {
@@ -243,6 +288,9 @@ export interface ManagedDatabase {
   monthly_cap_idr?: number;
   current_spend_idr?: number;
   hours_billed?: number;
+  running_minutes?: number;
+  cycle_interval_minutes?: number;
+  next_bill_in_minutes?: number;
   last_billed_at?: string;
   billing_period_end?: string;
   status: string;
@@ -498,7 +546,10 @@ export interface Subscription {
   monthly_cap_idr?: number;
   current_spend_idr?: number;
   hours_billed?: number;
+  active_seconds?: number;
+  running_minutes?: number;
   last_billed_at?: string;
+  last_ticked_at?: string;
   current_period_end: string;
   suspended_at?: string;
   suspend_reason?: string;
@@ -520,6 +571,10 @@ export interface BillingOverview {
   billing_paused?: boolean;
   billing_status?: string;
   manual_topup?: WhatsAppTopUpRedirect;
+  running_minutes?: number;
+  running_seconds?: number;
+  cycle_interval_minutes?: number;
+  next_bill_in_minutes?: number;
 }
 
 export const FRAMEWORK_META: Record<

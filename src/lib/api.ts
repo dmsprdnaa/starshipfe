@@ -17,6 +17,7 @@ import type {
   NodeListResult,
   PlanType,
   Project,
+  ProjectAddonPlan,
   ProjectDomain,
   PurchaseVPSResult,
   SQLExecutionResult,
@@ -271,6 +272,10 @@ export const controlPlaneApi = {
     );
   },
 
+  listProjectPlans(baseUrl: string): Promise<{ plans: ProjectAddonPlan[] }> {
+    return request<{ plans: ProjectAddonPlan[] }>(baseUrl, '/api/v1/projects/plans');
+  },
+
   listProjects(baseUrl: string, token: string): Promise<Project[]> {
     return request<Project[]>(baseUrl, '/api/v1/projects', { token });
   },
@@ -286,6 +291,8 @@ export const controlPlaneApi = {
       source_type?: string;
       artifact_name?: string;
       env_vars: Record<string, string>;
+      addon_plan_id?: string;
+      billing_mode?: 'payg' | 'monthly' | string;
     }
   ): Promise<Project> {
     return request<Project>(baseUrl, '/api/v1/projects', {
@@ -306,6 +313,8 @@ export const controlPlaneApi = {
           branch?: string;
           artifact_name?: string;
           env_vars?: Record<string, string>;
+          addon_plan_id?: string;
+          billing_mode?: 'payg' | 'monthly' | string;
         }
   ): Promise<Project & { deployment?: Deployment; deploy_error?: string }> {
     return request<Project & { deployment?: Deployment; deploy_error?: string }>(

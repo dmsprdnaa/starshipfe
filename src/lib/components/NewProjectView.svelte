@@ -3,13 +3,15 @@
   import { starshipStore } from '../store.svelte';
   import {
     formatArchiveSize,
+    formatIDR,
     MISSING_ARCHIVE_FILE_ERROR,
     parseRepoOwnerAndName,
     PROJECT_ARCHIVE_ACCEPT,
     slugifyName,
     validateProjectArchiveFile,
     type GitHubBranch,
-    type GitHubRepo
+    type GitHubRepo,
+    type ProjectQuotaLimitDetails
   } from '../types';
   import { packFolderAsZip } from '../utils/folderZip';
   import EnvVarsEditor from './EnvVarsEditor.svelte';
@@ -49,16 +51,49 @@
   let envVars = $state<Record<string, string>>({});
   let envHasError = $state(false);
   let formError = $state('');
+  let quotaLimitDetails = $state<ProjectQuotaLimitDetails | null>(null);
+  let selectedAddonPlanId = $state('');
+  let addonBillingMode = $state<'payg' | 'monthly'>('payg');
   let eligibilityError = $derived(starshipStore.hostingEligibilityError);
   let canCreateProject = $derived(starshipStore.canCreateHostingResource);
+  let activePlanLabel = $derived(
+    starshipStore.activeHostingPackage?.name || starshipStore.activeHostingPlan.toUpperCase() || 'Starter'
+  );
+  let bundledProjectCount = $derived(starshipStore.bundledProjects.length);
+  let maxBundledWebsites = $derived(starshipStore.hostingProjectMax);
+  let isBundledFull = $derived(starshipStore.isProjectBundledQuotaFull);
+  let hasUpgradePlanForProjects = $derived(
+    starshipStore.hostingPackages.some(
+      (pkg) => pkg.category === 'hosting' && (pkg.max_websites ?? 0) > maxBundledWebsites
+    )
+  );
+  let availableAddonPlans = $derived(
+    quotaLimitDetails?.addon_plans?.length
+      ? quotaLimitDetails.addon_plans
+      : starshipStore.projectAddonPlans
+  );
+  let selectedAddonPlan = $derived(
+    availableAddonPlans.find((a) => a.id === selectedAddonPlanId) ?? null
+  );
+  let showUpgradePrompt = $derived(
+    Boolean(quotaLimitDetails?.upgrade_required) || (isBundledFull && hasUpgradePlanForProjects)
+  );
+  let showAddonSelector = $derived(
+    !hasUpgradePlanForProjects &&
+      (Boolean(quotaLimitDetails?.addon_allowed) || (isBundledFull && availableAddonPlans.length > 0))
+  );
   let isQuotaLimitError = $derived(
-    Boolean(formError) &&
-      /(kuota|batas|maks|limit|website|upgrade|saldo|paket|belum aktif)/i.test(formError)
+    Boolean(quotaLimitDetails) ||
+      (Boolean(formError) &&
+        /(kuota|batas|maks|limit|website|upgrade|saldo|paket|belum aktif|add-on)/i.test(formError))
   );
   let isSubmitting = $state(false);
 
   onMount(() => {
     void loadRepos();
+    if (starshipStore.projectAddonPlans.length === 0) {
+      void starshipStore.refreshProjectPlans();
+    }
   });
 
   async function loadRepos() {
@@ -214,10 +249,10 @@
     }
   }
 
-  async function handleDeploySubmit(e: SubmitEvent) {
-    e.preventDefault();
+  async function submitProjectFlow(overrideAddonId?: string) {
     if (isSubmitting) return;
     formError = '';
+    quotaLimitDetails = null;
 
     if (!starshipStore.canCreateHostingResource) {
       formError = starshipStore.hostingEligibilityError;
@@ -244,6 +279,9 @@
       return;
     }
 
+    const effectiveAddonId = (overrideAddonId ?? selectedAddonPlanId).trim() || undefined;
+    const effectiveMode = effectiveAddonId ? addonBillingMode : undefined;
+
     if (sourceTab === 'upload' && uploadedFile) {
       isSubmitting = true;
       const res = await starshipStore.uploadProjectAndDeploy({
@@ -252,13 +290,18 @@
         branch,
         env_vars: envVars,
         file: uploadedFile,
-        artifact_name: artifactName.trim() || uploadedFile.name
+        artifact_name: artifactName.trim() || uploadedFile.name,
+        addon_plan_id: effectiveAddonId,
+        billing_mode: effectiveMode
       });
       isSubmitting = false;
 
       if (res.project) {
         onDeployed(res.project.id, res.deployment?.id);
         return;
+      }
+      if (res.quotaLimit) {
+        quotaLimitDetails = res.quotaLimit;
       }
       if (res.error) {
         formError = res.error;
@@ -277,7 +320,9 @@
       repo_url: repoUrl,
       branch,
       framework,
-      env_vars: envVars
+      env_vars: envVars,
+      addon_plan_id: effectiveAddonId,
+      billing_mode: effectiveMode
     });
     isSubmitting = false;
 
@@ -286,9 +331,24 @@
       return;
     }
 
+    if (res.quotaLimit) {
+      quotaLimitDetails = res.quotaLimit;
+    }
     if (res.error) {
       formError = res.error;
     }
+  }
+
+  async function handleDeploySubmit(e: SubmitEvent) {
+    e.preventDefault();
+    await submitProjectFlow();
+  }
+
+  async function handleQuickAddonDeploy() {
+    const firstAddon = availableAddonPlans[0]?.id || 'project_addon';
+    selectedAddonPlanId = firstAddon;
+    addonBillingMode = 'payg';
+    await submitProjectFlow(firstAddon);
   }
 </script>
 
@@ -620,12 +680,35 @@
       {/if}
 
       {#if formError}
-        <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 space-y-2">
+        <div role="alert" class="p-3.5 rounded-2xl bg-brand-red-subtle border border-red-200 text-xs font-semibold text-red-800 space-y-2.5">
           <div class="flex items-start gap-2.5">
             <span class="material-symbols-outlined text-[18px] flex-shrink-0" aria-hidden="true">error</span>
             <span>{formError}</span>
           </div>
-          {#if isQuotaLimitError && onUpgradePlan}
+          {#if quotaLimitDetails?.upgrade_required && onUpgradePlan}
+            <div class="pl-7 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onclick={onUpgradePlan}
+                class="px-3.5 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
+              >
+                Upgrade ke Paket {quotaLimitDetails.suggested_upgrade_name || 'Menengah'} →
+              </button>
+            </div>
+          {:else if quotaLimitDetails?.addon_allowed && availableAddonPlans.length > 0}
+            <div class="pl-7 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onclick={handleQuickAddonDeploy}
+                class="px-3.5 py-1.5 rounded-xl bg-neutral-dark hover:bg-brand-red disabled:opacity-55 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {isSubmitting
+                  ? 'Memproses Add-On...'
+                  : `Tambah sebagai Project Add-On (${formatIDR(availableAddonPlans[0].hourly_rate_idr)}/jam)`}
+              </button>
+            </div>
+          {:else if isQuotaLimitError && onUpgradePlan}
             <div class="pl-7">
               <button
                 type="button"
@@ -634,6 +717,91 @@
               >
                 Upgrade Paket Hosting →
               </button>
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if showUpgradePrompt && !quotaLimitDetails}
+        <div role="status" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+          <div class="leading-relaxed">
+            <strong class="block font-extrabold">
+              Kuota Website Paket {activePlanLabel} Penuh ({bundledProjectCount}/{maxBundledWebsites})
+            </strong>
+            <span>
+              Untuk menambah deploy baru melebihi batas {activePlanLabel}, silakan upgrade ke paket <strong>Menengah</strong> (maks. 3 website aktif).
+            </span>
+          </div>
+          {#if onUpgradePlan}
+            <button
+              type="button"
+              onclick={onUpgradePlan}
+              class="px-3.5 py-1.5 rounded-xl bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer shrink-0"
+            >
+              Upgrade ke Menengah →
+            </button>
+          {/if}
+        </div>
+      {:else if showAddonSelector}
+        <div class="p-4 rounded-2xl bg-neutral-subtle border border-neutral-border space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label for="project-addon-plan" class="block text-xs font-extrabold text-neutral-dark">
+                Sumber Kuota / Project Add-On
+              </label>
+              <p class="text-[11px] text-neutral-secondary mt-0.5">
+                Kuota bawaan paket {activePlanLabel} ({bundledProjectCount}/{maxBundledWebsites}) sudah penuh. Aktifkan Add-On per 1 app tambahan di luar paket.
+              </p>
+            </div>
+            <span class="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full shrink-0">
+              Kuota Bawaan Penuh
+            </span>
+          </div>
+
+          <select
+            id="project-addon-plan"
+            bind:value={selectedAddonPlanId}
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-neutral-border text-xs font-semibold text-neutral-dark focus:border-brand-red focus:ring-2 focus:ring-brand-red/15"
+          >
+            <option value="">
+              Pilih Project Add-On (kuota bawaan {bundledProjectCount}/{maxBundledWebsites} penuh)
+            </option>
+            {#each availableAddonPlans as addon (addon.id)}
+              <option value={addon.id}>
+                {addon.name} • {formatIDR(addon.hourly_rate_idr)}/jam (Cap {formatIDR(addon.monthly_cap_idr)}/bln)
+              </option>
+            {/each}
+          </select>
+
+          {#if selectedAddonPlan}
+            <div class="p-3 rounded-xl bg-white border border-neutral-border space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-neutral-dark">{selectedAddonPlan.name}</span>
+                <span class="font-mono font-bold text-brand-red">
+                  {formatIDR(selectedAddonPlan.hourly_rate_idr)}/jam • Maks. {formatIDR(selectedAddonPlan.monthly_cap_idr)}/bln
+                </span>
+              </div>
+              <p class="text-[11px] text-neutral-secondary">{selectedAddonPlan.description}</p>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onclick={() => (addonBillingMode = 'payg')}
+                  class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer {addonBillingMode === 'payg'
+                    ? 'border-brand-red bg-brand-red-subtle/40 text-brand-red'
+                    : 'border-neutral-border text-neutral-secondary'}"
+                >
+                  PAYG ({formatIDR(selectedAddonPlan.hourly_rate_idr)}/jam)
+                </button>
+                <button
+                  type="button"
+                  onclick={() => (addonBillingMode = 'monthly')}
+                  class="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer {addonBillingMode === 'monthly'
+                    ? 'border-brand-red bg-brand-red-subtle/40 text-brand-red'
+                    : 'border-neutral-border text-neutral-secondary'}"
+                >
+                  Bulanan ({formatIDR(selectedAddonPlan.price_idr)})
+                </button>
+              </div>
             </div>
           {/if}
         </div>
@@ -731,7 +899,9 @@
               ? 'Menyimpan & Deploy...'
               : !canCreateProject
                 ? 'Aktifkan Paket & Saldo Dahulu'
-                : 'Buat Project & Deploy'}
+                : selectedAddonPlan
+                  ? `Deploy Add-On (${formatIDR(selectedAddonPlan.hourly_rate_idr)}/jam)`
+                  : 'Buat Project & Deploy'}
           </span>
         </button>
       </div>

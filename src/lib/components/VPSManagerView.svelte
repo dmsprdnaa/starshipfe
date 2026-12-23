@@ -271,9 +271,14 @@
               <span>ciuser: <strong class="text-neutral-dark">{vm.cloud_init_user || 'debian'}</strong></span>
               <span>dns: <strong class="text-neutral-dark">{vm.nameserver || '1.1.1.1'}</strong></span>
               {#if vm.hourly_rate_idr}
+                {@const vpsCapReached = (vm.monthly_cap_idr ?? 0) > 0 && (vm.current_spend_idr ?? 0) >= (vm.monthly_cap_idr ?? 0)}
                 <span>
                   PAYG: <strong class="text-neutral-dark">{formatIDR(vm.hourly_rate_idr)}/jam</strong>
                   • {formatIDR(vm.current_spend_idr ?? 0)} / {formatIDR(vm.monthly_cap_idr ?? vm.price_idr)} ({vm.hours_billed ?? 0} jam)
+                  {#if !vpsCapReached && (vm.cycle_interval_minutes ?? 0) > 0}
+                    • berjalan <strong class="text-neutral-dark">{vm.running_minutes ?? 0}/{vm.cycle_interval_minutes ?? 60}m</strong>
+                    (~{vm.next_bill_in_minutes ?? 60}m lagi)
+                  {/if}
                 </span>
               {/if}
             </div>

@@ -3,6 +3,7 @@
   import { starshipStore } from '../store.svelte';
   import {
     formatArchiveSize,
+    formatIDR,
     getFrameworkMeta,
     isDeploymentFailed,
     isDeploymentLiveReady,
@@ -397,6 +398,11 @@
               Upload: {project.artifact_name || 'bundle.zip'}
             </span>
           {/if}
+          {#if project.is_addon}
+            <span class="px-2.5 py-0.5 rounded-full bg-brand-red-subtle border border-red-200 text-[11px] font-mono font-bold text-brand-red">
+              ADD-ON ({formatIDR(project.hourly_rate_idr ?? 5)}/jam)
+            </span>
+          {/if}
           {#if isProjectSuspended}
             <StatusBadge status="suspended" />
           {/if}
@@ -404,6 +410,15 @@
         <p class="mt-1 font-mono text-xs text-neutral-secondary break-all">
           {project.repo_url} • branch <strong class="text-neutral-dark">{project.branch || 'main'}</strong>
         </p>
+        {#if project.is_addon && (project.hourly_rate_idr ?? 0) > 0}
+          <p class="mt-1.5 text-[11px] font-mono text-neutral-secondary">
+            PAYG Add-On: <strong class="text-neutral-dark">{formatIDR(project.hourly_rate_idr ?? 0)}/jam</strong> •
+            Terpakai <strong class="text-neutral-dark">{formatIDR(project.current_spend_idr ?? 0)}</strong> / {formatIDR(project.monthly_cap_idr ?? 0)} ({project.hours_billed ?? 0} jam)
+            {#if (project.cycle_interval_minutes ?? 0) > 0}
+              • berjalan <strong class="text-neutral-dark">{project.running_minutes ?? 0}/{project.cycle_interval_minutes ?? 60}m</strong> (~{project.next_bill_in_minutes ?? 60}m lagi)
+            {/if}
+          </p>
+        {/if}
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">

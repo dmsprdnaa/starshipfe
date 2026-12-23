@@ -889,14 +889,25 @@
             </div>
 
             {#if db.is_addon && (db.hourly_rate_idr ?? 0) > 0}
+              {@const dbCapReached = (db.monthly_cap_idr ?? 0) > 0 && (db.current_spend_idr ?? 0) >= (db.monthly_cap_idr ?? 0)}
               <div class="p-3 rounded-2xl bg-neutral-subtle border border-neutral-border flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="font-mono text-neutral-secondary">
                   PAYG Add-On: <strong class="text-neutral-dark">{formatIDR(db.hourly_rate_idr ?? 0)}/jam</strong> •
                   Terpakai <strong class="text-neutral-dark">{formatIDR(db.current_spend_idr ?? 0)}</strong> / {formatIDR(db.monthly_cap_idr ?? 0)} ({db.hours_billed ?? 0} jam)
                 </div>
-                <span class="px-2.5 py-0.5 rounded-full bg-white border border-neutral-border text-[10.5px] font-bold text-neutral-secondary">
-                  Potong saldo otomatis / jam
-                </span>
+                {#if dbCapReached}
+                  <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10.5px] font-bold text-emerald-800">
+                    Cap bulanan tercapai
+                  </span>
+                {:else if (db.cycle_interval_minutes ?? 0) > 0}
+                  <span class="px-2.5 py-0.5 rounded-full bg-white border border-neutral-border text-[10.5px] font-bold font-mono text-neutral-dark">
+                    Menit berjalan: {db.running_minutes ?? 0}/{db.cycle_interval_minutes ?? 60}m (~{db.next_bill_in_minutes ?? 60}m lagi)
+                  </span>
+                {:else}
+                  <span class="px-2.5 py-0.5 rounded-full bg-white border border-neutral-border text-[10.5px] font-bold text-neutral-secondary">
+                    Potong saldo otomatis / jam
+                  </span>
+                {/if}
               </div>
             {/if}
 
