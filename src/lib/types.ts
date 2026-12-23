@@ -543,6 +543,7 @@ export interface Subscription {
   status: string;
   billing_mode?: string;
   hourly_rate_idr?: number;
+  cycle_hourly_rate_idr?: number;
   monthly_cap_idr?: number;
   current_spend_idr?: number;
   hours_billed?: number;

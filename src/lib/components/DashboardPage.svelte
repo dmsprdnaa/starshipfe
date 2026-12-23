@@ -2296,6 +2296,11 @@
                   </h2>
                   <p class="text-xs text-neutral-secondary mt-0.5">
                     Saldo terpotong setiap genap 60 menit pemakaian aktif (<code class="font-mono">{formatIDR(sub.hourly_rate_idr ?? 0)}/jam</code>) dan otomatis berhenti menagih saat menyentuh batas maksimal bulanan.
+                    {#if (sub.cycle_hourly_rate_idr ?? 0) > (sub.hourly_rate_idr ?? 0)}
+                      <span class="block mt-1 font-semibold text-amber-800">
+                        Tarif siklus berjalan saat ini terkunci di {formatIDR(sub.cycle_hourly_rate_idr ?? 0)}/jam dari paket sebelumnya (siklus berikutnya otomatis {formatIDR(sub.hourly_rate_idr ?? 0)}/jam).
+                      </span>
+                    {/if}
                   </p>
                 </div>
                 {#if isCapReached}
