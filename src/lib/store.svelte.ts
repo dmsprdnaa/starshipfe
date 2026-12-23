@@ -406,6 +406,7 @@ class StarShipStore {
       this.token = auth.token;
       this.user = auth.user;
       this.walletBalance = auth.user.balance_idr ?? 0;
+      this.githubAccessToken = '';
       this.persistSession();
       this.notify(`Akun StarShip terdaftar: ${auth.user.name}`, 'success');
       await this.refreshDashboard();
@@ -425,6 +426,7 @@ class StarShipStore {
       this.token = auth.token;
       this.user = auth.user;
       this.walletBalance = auth.user.balance_idr ?? 0;
+      this.githubAccessToken = '';
       this.persistSession();
       this.notify(`Selamat datang kembali, ${auth.user.name}!`, 'success');
       await this.refreshDashboard();
@@ -469,6 +471,7 @@ class StarShipStore {
       this.token = auth.token;
       this.user = auth.user;
       this.walletBalance = auth.user.balance_idr ?? 0;
+      this.githubAccessToken = '';
       this.persistSession();
       this.notify(`Terhubung via Google sebagai ${auth.user.name}!`, 'success');
       await this.refreshDashboard();
@@ -821,7 +824,7 @@ class StarShipStore {
     }
   }
 
-  async fetchGitHubRepos(): Promise<{ ok: boolean; error?: string }> {
+  async fetchGitHubRepos(): Promise<{ ok: boolean; error?: string; needsReconnect?: boolean }> {
     if (!this.token) return { ok: false, error: 'Silakan login terlebih dahulu.' };
     this.isLoadingRepos = true;
     try {
@@ -834,7 +837,14 @@ class StarShipStore {
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal memuat repository GitHub.';
-      return { ok: false, error: msg };
+      const isAuthFailure =
+        (err instanceof ApiError && (err.status === 424 || err.status === 401 || err.status === 400)) ||
+        /(kedaluwarsa|tidak valid|otorisasi GitHub|belum terhubung)/i.test(msg);
+      if (isAuthFailure && this.githubAccessToken) {
+        this.githubAccessToken = '';
+        this.persistSession();
+      }
+      return { ok: false, error: msg, needsReconnect: isAuthFailure };
     } finally {
       this.isLoadingRepos = false;
     }

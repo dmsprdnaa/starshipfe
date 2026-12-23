@@ -29,6 +29,7 @@
   let selectedRepo = $state<GitHubRepo | null>(null);
   let repoBranches = $state<GitHubBranch[]>([]);
   let reposError = $state('');
+  let reposNeedsReconnect = $state(false);
   let uploadedFile = $state<File | null>(null);
   let artifactName = $state('');
   let uploadError = $state('');
@@ -62,9 +63,11 @@
 
   async function loadRepos() {
     reposError = '';
+    reposNeedsReconnect = false;
     const res = await starshipStore.fetchGitHubRepos();
     if (!res.ok) {
       reposError = res.error ?? 'Gagal memuat daftar repository GitHub.';
+      reposNeedsReconnect = Boolean(res.needsReconnect);
     }
   }
 
@@ -380,8 +383,17 @@
           {/if}
 
           {#if reposError}
-            <div role="alert" class="p-3 rounded-xl bg-brand-red-subtle border border-red-200 text-xs text-red-800">
-              {reposError}
+            <div role="alert" class="p-3 rounded-xl bg-brand-red-subtle border border-red-200 text-xs text-red-800 space-y-2">
+              <p>{reposError}</p>
+              {#if starshipStore.user?.github_connected && (reposNeedsReconnect || /(502|kedaluwarsa|tidak valid|otorisasi|terhubung)/i.test(reposError))}
+                <button
+                  type="button"
+                  onclick={handleRedirectGitHubConnect}
+                  class="px-3 py-1.5 rounded-lg bg-brand-red hover:bg-brand-red-hover text-white text-[11px] font-bold cursor-pointer"
+                >
+                  Hubungkan Ulang Akun GitHub →
+                </button>
+              {/if}
             </div>
           {/if}
 
