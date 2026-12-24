@@ -466,6 +466,8 @@ export interface Deployment {
   container_name?: string;
   image_name?: string;
   docker_status?: string;
+  /** Folders kept on a persistent volume across redeploys (e.g. "uploads"). */
+  persist_paths?: string[];
   build_duration_seconds?: number;
   created_at: string;
   updated_at: string;

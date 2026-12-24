@@ -748,6 +748,16 @@
                     • Image: {selectedDeployment.image_name}
                   {/if}
                 </p>
+                {#if selectedDeployment.persist_paths?.length}
+                  <p class="text-xs text-emerald-900 flex items-start gap-1.5 flex-wrap">
+                    <span class="material-symbols-outlined text-[15px] mt-px" aria-hidden="true">save</span>
+                    <span class="font-bold">Folder permanen:</span>
+                    {#each selectedDeployment.persist_paths as path (path)}
+                      <code class="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[11px]">{path}/</code>
+                    {/each}
+                    <span class="text-emerald-800">File di folder ini tidak hilang saat redeploy. File di folder lain hilang setiap deploy ulang.</span>
+                  </p>
+                {/if}
               </div>
               <a
                 href={selectedDeployment.url}
